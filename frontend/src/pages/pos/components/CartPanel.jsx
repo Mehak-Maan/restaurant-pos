@@ -1,0 +1,550 @@
+import {
+  Banknote,
+  Bike,
+  CreditCard,
+  Lock,
+  Minus,
+  PauseCircle,
+  Plus,
+  ShoppingBag,
+  StickyNote,
+  Trash2,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
+
+function formatPrice(amount) {
+  return `Rs ${Number(amount).toLocaleString('en-PK')}`;
+}
+
+const ORDER_TYPES = [
+  { value: 'dine_in', label: 'Dine-in', Icon: UtensilsCrossed },
+  { value: 'takeaway', label: 'Takeaway', Icon: ShoppingBag },
+  { value: 'delivery', label: 'Delivery', Icon: Bike },
+];
+
+const PAYMENT_METHODS = [
+  { value: 'cash', label: 'Cash', Icon: Banknote },
+  { value: 'card', label: 'Card', Icon: CreditCard },
+];
+
+const QUICK_CASH_AMOUNTS = [500, 1000, 2000, 5000];
+
+export default function CartPanel({
+  items,
+  subtotal,
+  discountAmount,
+  total,
+  orderType,
+  onOrderTypeChange,
+  tableNo,
+  onTableNoChange,
+  customerPhone,
+  onCustomerPhoneChange,
+  deliveryAddress,
+  onDeliveryAddressChange,
+  discountInput,
+  onDiscountInputChange,
+  paymentMethod,
+  onPaymentMethodChange,
+  cashReceived,
+  onCashReceivedChange,
+  heldOrders = [],
+  onHoldOrder,
+  onRestoreHeldOrder,
+  onDiscardHeldOrder,
+  validationError,
+  isOrderValid,
+  submitting,
+  isOffline,
+  onPlaceOrder,
+  onIncrement,
+  onDecrement,
+  onRemove,
+  onUpdateNotes,
+  onClear,
+  onCloseMobile,
+}) {
+  const totalQty = items.reduce((sum, item) => sum + item.qty, 0);
+  const requiresAdminPin = subtotal > 0 && discountAmount > subtotal * 0.1;
+
+  const parsedCash = Number(cashReceived);
+  const hasCashInput = cashReceived !== '' && Number.isFinite(parsedCash) && parsedCash >= 0;
+  const changeAmount = hasCashInput ? parsedCash - total : 0;
+
+  return (
+    <div className="flex flex-col h-full bg-[var(--pos-card)]">
+      {/* Cart header */}
+      <div className="px-4 py-3.5 border-b border-[var(--pos-border)] flex items-center justify-between gap-2 bg-[var(--pos-card)] shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-[var(--pos-text)] truncate">
+            Current Order
+          </h2>
+          <span className="shrink-0 text-xs font-bold px-2.5 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-400">
+            {totalQty}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={onClear}
+              className="h-11 px-3 rounded-xl text-xs font-semibold text-[#DC2626] dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            >
+              Clear
+            </button>
+          )}
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="md:hidden w-11 h-11 flex items-center justify-center rounded-xl bg-[var(--pos-surface)] border border-[var(--pos-border)] text-[var(--pos-text)] cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+              aria-label="Close cart"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Held orders tabs strip */}
+      {heldOrders.length > 0 && (
+        <div className="px-3 py-2 border-b border-[var(--pos-border)] bg-[var(--pos-surface)] shrink-0">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--pos-muted)] mb-1.5">
+            Held Orders ({heldOrders.length})
+          </p>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {heldOrders.map((held) => {
+              const heldQty = held.items.reduce((s, i) => s + i.qty, 0);
+              return (
+                <div
+                  key={held.id}
+                  className="shrink-0 inline-flex items-center rounded-xl bg-[var(--pos-card)] border border-amber-300 dark:border-amber-700 shadow-xs overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onRestoreHeldOrder(held.id)}
+                    className="h-11 px-3 text-xs font-bold text-[var(--pos-text)] hover:text-[#EA580C] flex items-center gap-1.5 cursor-pointer transition duration-150"
+                  >
+                    <PauseCircle className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                    <span>
+                      {held.label} ({heldQty})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDiscardHeldOrder(held.id)}
+                    aria-label={`Discard held order ${held.label}`}
+                    className="w-9 h-11 flex items-center justify-center border-l border-[var(--pos-border)] text-[var(--pos-muted)] hover:text-[#DC2626] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Scrollable cart lines + order details */}
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4 bg-[var(--pos-bg)]">
+        {items.length === 0 ? (
+          <div className="min-h-[180px] flex flex-col items-center justify-center text-center px-6 py-8 rounded-2xl border border-dashed border-[var(--pos-border)] bg-[var(--pos-card)]">
+            <div
+              aria-hidden="true"
+              className="w-16 h-16 rounded-full bg-orange-50 dark:bg-orange-950/50 text-[#EA580C] flex items-center justify-center mb-3"
+            >
+              <ShoppingBag className="w-8 h-8" />
+            </div>
+            <p className="text-base font-bold text-[var(--pos-text)]">
+              Your cart is empty
+            </p>
+            <p className="text-xs text-[var(--pos-muted)] mt-1 max-w-[220px]">
+              Tap any menu item or deal from the menu to start building an order.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {items.map((line) => (
+              <div
+                key={line.key}
+                className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] shadow-sm p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-semibold text-[var(--pos-text)] leading-snug break-words">
+                        {line.name_en}
+                      </span>
+                      {line.variant_name && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-400">
+                          {line.variant_name}
+                        </span>
+                      )}
+                      {line.type === 'deal' && (
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-300 text-slate-950">
+                          DEAL
+                        </span>
+                      )}
+                    </div>
+
+                    {line.name_ur && (
+                      <p
+                        dir="rtl"
+                        lang="ur"
+                        className="font-urdu text-sm text-[var(--pos-muted)] mt-0.5 break-words"
+                      >
+                        {line.name_ur}
+                      </p>
+                    )}
+
+                    <p className="text-xs text-[var(--pos-muted)] mt-0.5">
+                      {formatPrice(line.unit_price)} each
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onRemove(line.key)}
+                    className="shrink-0 w-11 h-11 flex items-center justify-center rounded-xl text-[var(--pos-muted)] hover:text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+                    aria-label={`Remove ${line.name_en}`}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Rounded qty stepper + line total */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 bg-[var(--pos-surface)] rounded-full p-1 border border-[var(--pos-border)]">
+                    <button
+                      type="button"
+                      onClick={() => onDecrement(line.key)}
+                      className="w-11 h-11 flex items-center justify-center rounded-full bg-[var(--pos-card)] hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-[0.98] text-[var(--pos-text)] shadow-xs cursor-pointer transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+                      aria-label={`Decrease quantity of ${line.name_en}`}
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="min-w-[2rem] text-center text-base font-bold text-[var(--pos-text)]">
+                      {line.qty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onIncrement(line.key)}
+                      className="w-11 h-11 flex items-center justify-center rounded-full bg-[#EA580C] hover:bg-[#C2410C] active:scale-[0.98] text-white shadow-xs cursor-pointer transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+                      aria-label={`Increase quantity of ${line.name_en}`}
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <span className="text-base font-extrabold text-[var(--pos-text)]">
+                    {formatPrice(line.unit_price * line.qty)}
+                  </span>
+                </div>
+
+                {/* Per-item notes with icon */}
+                <div className="relative">
+                  <StickyNote
+                    aria-hidden="true"
+                    className="w-4 h-4 text-[var(--pos-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    value={line.notes}
+                    onChange={(e) => onUpdateNotes(line.key, e.target.value)}
+                    placeholder="Add note (e.g. no onion)"
+                    className="w-full h-11 pl-9 pr-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Order details */}
+        <div className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] shadow-sm p-3.5 space-y-3.5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
+            Order Details
+          </h3>
+
+          {/* Order type segmented control */}
+          <div>
+            <span className="block text-xs font-semibold text-[var(--pos-muted)] mb-1.5">
+              Order Type
+            </span>
+            <div className="grid grid-cols-3 gap-1.5 bg-[var(--pos-surface)] p-1 rounded-xl border border-[var(--pos-border)]">
+              {ORDER_TYPES.map(({ value, label, Icon }) => {
+                const active = orderType === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => onOrderTypeChange(value)}
+                    className={`h-11 px-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer ${
+                      active
+                        ? 'bg-[#0F172A] dark:bg-[#EA580C] text-white shadow-xs'
+                        : 'text-[var(--pos-muted)] hover:text-[var(--pos-text)]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Table number (dine_in only) */}
+          {orderType === 'dine_in' && (
+            <div>
+              <label
+                htmlFor="pos-table-no"
+                className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+              >
+                Table Number <span className="text-[#DC2626]">*</span>
+              </label>
+              <input
+                id="pos-table-no"
+                type="text"
+                value={tableNo}
+                onChange={(e) => onTableNoChange(e.target.value)}
+                placeholder="e.g. 5"
+                className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
+              />
+            </div>
+          )}
+
+          {/* Customer phone & address (delivery only) */}
+          {orderType === 'delivery' && (
+            <div className="space-y-2.5">
+              <div>
+                <label
+                  htmlFor="pos-customer-phone"
+                  className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+                >
+                  Customer Phone <span className="text-[#DC2626]">*</span>
+                </label>
+                <input
+                  id="pos-customer-phone"
+                  type="tel"
+                  value={customerPhone}
+                  onChange={(e) => onCustomerPhoneChange(e.target.value)}
+                  placeholder="03xx-xxxxxxx"
+                  className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="pos-delivery-address"
+                  className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+                >
+                  Delivery Address <span className="text-[#DC2626]">*</span>
+                </label>
+                <textarea
+                  id="pos-delivery-address"
+                  rows={2}
+                  value={deliveryAddress}
+                  onChange={(e) => onDeliveryAddressChange(e.target.value)}
+                  placeholder="House, street, area..."
+                  className="w-full px-3.5 py-2 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] resize-none transition duration-150"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Discount */}
+          <div>
+            <label
+              htmlFor="pos-discount"
+              className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+            >
+              Discount (Rs)
+            </label>
+            <input
+              id="pos-discount"
+              type="number"
+              min="0"
+              step="1"
+              value={discountInput}
+              onChange={(e) => onDiscountInputChange(e.target.value)}
+              placeholder="0"
+              className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base font-semibold text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
+            />
+            {requiresAdminPin && (
+              <p className="mt-1 text-[11px] font-semibold text-[#D97706] flex items-center gap-1">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Discount above 10% requires Admin PIN</span>
+              </p>
+            )}
+          </div>
+
+          {/* Payment method segmented */}
+          <div>
+            <span className="block text-xs font-semibold text-[var(--pos-muted)] mb-1.5">
+              Payment Method
+            </span>
+            <div className="grid grid-cols-2 gap-1.5 bg-[var(--pos-surface)] p-1 rounded-xl border border-[var(--pos-border)]">
+              {PAYMENT_METHODS.map(({ value, label, Icon }) => {
+                const active = paymentMethod === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => onPaymentMethodChange(value)}
+                    className={`h-11 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer ${
+                      active
+                        ? 'bg-[var(--pos-card)] text-[#EA580C] shadow-xs ring-1 ring-orange-300 dark:ring-orange-700'
+                        : 'text-[var(--pos-muted)] hover:text-[var(--pos-text)]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Cash tendered + quick buttons + change calculator (preview only) */}
+          {paymentMethod === 'cash' && (
+            <div className="pt-2 border-t border-[var(--pos-border)] space-y-2.5">
+              <div>
+                <label
+                  htmlFor="pos-cash-received"
+                  className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+                >
+                  Amount Received (Rs) — Preview only
+                </label>
+                <input
+                  id="pos-cash-received"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={cashReceived}
+                  onChange={(e) => onCashReceivedChange(e.target.value)}
+                  placeholder="Enter cash given"
+                  className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base font-bold text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={total <= 0}
+                  onClick={() => onCashReceivedChange(String(total))}
+                  className="h-11 px-3 rounded-xl border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 text-xs font-bold text-[#EA580C] dark:text-orange-400 disabled:opacity-45 cursor-pointer transition duration-150 active:scale-[0.98]"
+                >
+                  Exact
+                </button>
+                {QUICK_CASH_AMOUNTS.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => onCashReceivedChange(String(amt))}
+                    className="h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] hover:border-[#EA580C] text-xs font-bold text-[var(--pos-text)] cursor-pointer transition duration-150 active:scale-[0.98]"
+                  >
+                    {amt.toLocaleString('en-PK')}
+                  </button>
+                ))}
+              </div>
+
+              {hasCashInput && (
+                <div
+                  className={`rounded-xl p-3 flex items-center justify-between border ${
+                    changeAmount >= 0
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800'
+                  }`}
+                >
+                  <span
+                    className={`text-xs font-bold uppercase tracking-wide ${
+                      changeAmount >= 0
+                        ? 'text-[#16A34A] dark:text-emerald-300'
+                        : 'text-[#D97706] dark:text-amber-300'
+                    }`}
+                  >
+                    {changeAmount >= 0 ? 'Change to Return' : 'Short by'}
+                  </span>
+                  <span
+                    className={`text-xl font-extrabold ${
+                      changeAmount >= 0
+                        ? 'text-[#16A34A] dark:text-emerald-300'
+                        : 'text-[#D97706] dark:text-amber-300'
+                    }`}
+                  >
+                    {formatPrice(Math.abs(changeAmount))}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Sticky totals + Hold & Place Order footer */}
+      <div className="border-t border-[var(--pos-border)] bg-[var(--pos-card)] p-4 space-y-2 shrink-0 shadow-[0_-4px_12px_rgba(15,23,42,0.05)]">
+        {validationError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 px-3 py-2 text-xs font-semibold text-[#DC2626] dark:text-red-300"
+          >
+            {validationError}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between text-sm text-[var(--pos-muted)]">
+          <span>Subtotal</span>
+          <span className="font-semibold text-[var(--pos-text)]">
+            {formatPrice(subtotal)}
+          </span>
+        </div>
+
+        {discountAmount > 0 && (
+          <div className="flex items-center justify-between text-sm text-[#16A34A] dark:text-emerald-400">
+            <span>Discount</span>
+            <span className="font-semibold">− {formatPrice(discountAmount)}</span>
+          </div>
+        )}
+
+        <div className="flex items-baseline justify-between pt-1.5 border-t border-[var(--pos-border)]">
+          <span className="text-base font-bold text-[var(--pos-text)]">Total</span>
+          <span className="text-2xl font-extrabold text-[#EA580C]">
+            {formatPrice(total)}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={items.length === 0 || submitting}
+            onClick={onHoldOrder}
+            className="h-12 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] hover:border-[#D97706] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--pos-text)] font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            title="Put current cart on hold"
+          >
+            <PauseCircle className="w-4 h-4 text-[#D97706]" />
+            <span>Hold</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!isOrderValid || submitting || isOffline}
+            onClick={onPlaceOrder}
+            className="flex-1 h-12 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-base shadow-md shadow-orange-600/20 transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#EA580C] cursor-pointer"
+          >
+            {isOffline
+              ? 'Offline'
+              : submitting
+              ? 'Placing...'
+              : `Place Order · ${formatPrice(total)}`}
+          </button>
+        </div>
+
+        <p className="text-[11px] text-[var(--pos-muted)] text-center">
+          Preview only — server calculates final totals
+        </p>
+      </div>
+    </div>
+  );
+}
