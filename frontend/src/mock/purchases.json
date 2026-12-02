@@ -1,0 +1,31 @@
+{
+  "suppliers": [
+    {
+      "id": 1,
+      "name": "Chicken Supplier",
+      "phone": "0300-1111111"
+    },
+    {
+      "id": 2,
+      "name": "Cooking Oil and Cheese",
+      "phone": "0300-2222222"
+    }
+  ],
+  "purchases": [
+    {
+      "id": 1,
+      "supplier_id": 1,
+      "purchase_date": "2026-12-01",
+      "total_amount": 14000,
+      "paid_amount": 14000,
+      "items": [
+        {
+          "item_name": "Chicken",
+          "qty": 20,
+          "unit": "kg",
+          "unit_cost": 700
+        }
+      ]
+    }
+  ]
+}
