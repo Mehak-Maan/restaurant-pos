@@ -1,25 +1,27 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../api';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import AdminLayout from './AdminLayout.jsx';
+import DashboardPage from './DashboardPage.jsx';
+import MenuPage from './MenuPage.jsx';
+import MonthlyReportPage from './MonthlyReportPage.jsx';
+import PurchasesPage from './PurchasesPage.jsx';
+import SalesHistoryPage from './SalesHistoryPage.jsx';
+import SettingsPage from './SettingsPage.jsx';
+import UsersPage from './UsersPage.jsx';
 
-// OWNER: Zeenat. Admin panel. This is only a demo that mock data works. Replace it.
-export default function AdminPage() {
-  const [report, setReport] = useState(null);
-
-  useEffect(() => {
-    api.getSalesReport().then(setReport);
-  }, []);
-
-  if (!report) return <p className="p-4">Loading...</p>;
-
+// OWNER: Zeenat. Admin panel (/admin/*).
+export default function AdminPage({ user, onLogout }) {
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-bold">Admin panel</h1>
-      <p className="text-gray-600">Last {report.daily_sales.length} days of sales (mock data)</p>
-      <ul className="mt-4 list-disc pl-6">
-        {report.daily_sales.map((d) => (
-          <li key={d.day}>{d.day}: {d.orders} orders, Rs {d.sales}</li>
-        ))}
-      </ul>
-    </div>
+    <Routes>
+      <Route element={<AdminLayout user={user} onLogout={onLogout} />}>
+        <Route index element={<DashboardPage />} />
+        <Route path="menu" element={<MenuPage />} />
+        <Route path="purchases" element={<PurchasesPage />} />
+        <Route path="sales" element={<SalesHistoryPage />} />
+        <Route path="reports" element={<MonthlyReportPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="users" element={<UsersPage />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
+      </Route>
+    </Routes>
   );
 }

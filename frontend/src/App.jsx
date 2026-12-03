@@ -111,7 +111,7 @@ export default function App() {
           />
         }
       />
-      <Route path="/admin/*" element={<AdminPage />} /> {/* Zeenat: admin panel */}
+      <Route path="/admin/*" element={<AdminPage user={user} onLogout={handleLogout} />} /> {/* Zeenat: admin panel */}
     </Routes>
   );
 }
