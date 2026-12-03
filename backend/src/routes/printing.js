@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { query } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
-import { printSlip } from '../printing/printers.js';
+import { printSlip, resolvePrintMode } from '../printing/printers.js';
+import { getSettings } from '../utils/helpers.js';
 
 const router = Router();
 
@@ -45,7 +46,7 @@ router.post('/print-jobs/:id/retry', requireAuth, requireRole('admin', 'cashier'
   try {
     const { rows } = await query(
       `UPDATE print_jobs
-       SET status = 'pending', retries = 0, last_error = NULL
+       SET status = 'pending', retries = 0, last_error = NULL, last_attempt_at = NULL
        WHERE id = $1
        RETURNING *`,
       [jobId]
@@ -68,18 +69,28 @@ router.post('/printers/test', requireAuth, requireRole('admin'), async (req, res
     return res.status(400).json({ error: 'printer must be cashier or kitchen' });
   }
 
-  const lines = [
-    'Khan Dera Restaurant & Fast Food',
-    `PRINTER TEST (${printer.toUpperCase()})`,
-    new Date().toISOString(),
-    'Test slip OK',
-  ];
+  const mode = resolvePrintMode(printer);
+  const nowKarachi = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Karachi' });
 
   try {
-    const result = await printSlip(printer, lines);
-    return res.json({ ok: true, printer, result });
+    const settings = await getSettings().catch(() => ({}));
+    const lines = [
+      `##${settings.restaurant_name || 'Khan Dera POS'}`,
+      '================================================',
+      `PRINTER TEST : ${printer.toUpperCase()}`,
+      `PRINT MODE   : ${mode}`,
+      `TIME         : ${nowKarachi}`,
+      '------------------------------------------------',
+      '123456789012345678901234567890123456789012345678',
+      'If you can read this slip clearly, the printer',
+      'and cutter are configured properly.',
+      '================================================',
+    ];
+
+    const result = await printSlip(printer, lines, settings);
+    return res.json({ ok: true, printer, mode, result });
   } catch (err) {
-    return res.status(500).json({ ok: false, printer, error: err.message });
+    return res.status(500).json({ ok: false, printer, mode, error: err.message });
   }
 });
 
