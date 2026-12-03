@@ -1,11 +1,88 @@
+import {
+  SLIP_WIDTH,
+  centerLine,
+  divider,
+  formatOrderDateTime,
+  formatOrderTypeLabel,
+  lrLine,
+  toAscii,
+  wrapText,
+} from './format.js';
+
 // OWNER: Zeenat. Kitchen ticket (kitchen printer). NO prices on this slip.
 // Show: big order number, table / dine-in / takeaway / delivery, time, items with qty, notes.
 // For deals, also print the deal contents (deal_items) under the deal line.
 
-export function buildKitchenTicket(order) {
-  // TODO (Zeenat): use item.name_print (short Roman/English name), not Urdu text.
-  return [
-    `ORDER #${order.order_no}`,
-    '--- TODO: full kitchen ticket layout ---',
-  ];
+export function buildKitchenTicket(order = {}) {
+  const lines = [];
+
+  lines.push(divider('='));
+  lines.push(centerLine('*** KITCHEN ORDER TICKET ***'));
+  lines.push(centerLine(`ORDER #${order.order_no ?? '-'}`));
+  lines.push(divider('='));
+
+  const typeLabel = formatOrderTypeLabel(order.order_type);
+  const timeLabel = formatOrderDateTime(order);
+  const headerLeft =
+    order.order_type === 'dine_in' && order.table_no
+      ? `${typeLabel} | TABLE ${toAscii(order.table_no)}`
+      : typeLabel;
+  lines.push(lrLine(headerLeft, timeLabel));
+
+  if (order.order_type === 'delivery') {
+    if (order.customer_name) {
+      lines.push(...wrapText(`Customer: ${order.customer_name}`));
+    }
+    if (order.customer_phone) {
+      lines.push(...wrapText(`Phone: ${order.customer_phone}`));
+    }
+    if (order.delivery_address) {
+      lines.push(...wrapText(`Address: ${order.delivery_address}`));
+    }
+  } else if (order.customer_name || order.customer_phone) {
+    const info = [order.customer_name, order.customer_phone]
+      .map(toAscii)
+      .filter(Boolean)
+      .join(' | ');
+    if (info) lines.push(...wrapText(`Guest: ${info}`));
+  }
+
+  lines.push(divider('-'));
+  lines.push('QTY  ITEM');
+  lines.push(divider('-'));
+
+  for (const item of order.items || []) {
+    const qty = `${item.qty ?? 1}x`.padEnd(4, ' ');
+    const name = toAscii(item.name_print || item.item_name || 'Item');
+    const variant = item.variant_name ? ` (${toAscii(item.variant_name)})` : '';
+    const itemLines = wrapText(`${qty} ${name}${variant}`, SLIP_WIDTH, '');
+    if (itemLines.length > 0) {
+      lines.push(itemLines[0]);
+      for (let i = 1; i < itemLines.length; i++) {
+        lines.push(...wrapText(itemLines[i], SLIP_WIDTH, '     '));
+      }
+    }
+
+    const dealContents = Array.isArray(item.deal_items)
+      ? item.deal_items
+      : Array.isArray(item.items)
+        ? item.items
+        : [];
+    for (const subItem of dealContents) {
+      lines.push(...wrapText(`- ${subItem}`, SLIP_WIDTH, '     '));
+    }
+
+    if (item.notes) {
+      lines.push(...wrapText(`NOTE: ${item.notes}`, SLIP_WIDTH, '     '));
+    }
+  }
+
+  if (order.notes) {
+    lines.push(divider('-'));
+    lines.push(...wrapText(`ORDER NOTE: ${order.notes}`));
+  }
+
+  lines.push(divider('='));
+
+  return lines.map((line) => line.slice(0, SLIP_WIDTH));
 }
