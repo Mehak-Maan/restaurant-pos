@@ -1,0 +1,58 @@
+[
+  {
+    "id": 1,
+    "title": "Electricity Bill (MEPCO)",
+    "amount": 38500,
+    "expense_date": "2026-12-01",
+    "notes": "November meter reading"
+  },
+  {
+    "id": 2,
+    "title": "Shop Rent",
+    "amount": 45000,
+    "expense_date": "2026-12-01",
+    "notes": "December rent"
+  },
+  {
+    "id": 3,
+    "title": "Staff Salaries",
+    "amount": 65000,
+    "expense_date": "2026-11-30",
+    "notes": "Kitchen & counter staff"
+  },
+  {
+    "id": 4,
+    "title": "LPG Gas Cylinders",
+    "amount": 18000,
+    "expense_date": "2026-11-24",
+    "notes": "3 commercial cylinders"
+  },
+  {
+    "id": 5,
+    "title": "Electricity Bill (MEPCO)",
+    "amount": 42000,
+    "expense_date": "2026-11-05",
+    "notes": "October meter reading"
+  },
+  {
+    "id": 6,
+    "title": "Shop Rent",
+    "amount": 45000,
+    "expense_date": "2026-10-01",
+    "notes": "October rent"
+  },
+  {
+    "id": 7,
+    "title": "Staff Salaries",
+    "amount": 60000,
+    "expense_date": "2026-10-30",
+    "notes": "Monthly payroll"
+  },
+  {
+    "id": 8,
+    "title": "Generator Diesel & Maintenance",
+    "amount": 15000,
+    "expense_date": "2026-10-18",
+    "notes": "Oil change + fuel"
+  }
+]
