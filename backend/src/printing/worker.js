@@ -121,29 +121,57 @@ async function processJob(job) {
   }
 }
 
+let wakeHandler = null;
+
+export function wakePrintWorker() {
+  wakeHandler?.();
+}
+
 export function startPrintWorker() {
   let stopped = false;
   let polling = false;
+  let rerunRequested = false;
   let timer = null;
 
   async function tick() {
-    if (stopped || polling) return;
+    if (stopped) return;
+    if (polling) {
+      rerunRequested = true;
+      return;
+    }
     polling = true;
     try {
-      const jobs = await claimDueJobs();
-      for (const job of jobs) {
-        await processJob(job);
-      }
+      do {
+        rerunRequested = false;
+        const jobs = await claimDueJobs();
+        for (const job of jobs) {
+          await processJob(job);
+        }
+      } while (!stopped && rerunRequested);
     } catch (err) {
       console.error('[print-worker] Poll cycle error:', formatError(err));
     } finally {
       polling = false;
       if (!stopped) {
+        if (timer) clearTimeout(timer);
         timer = setTimeout(tick, POLL_INTERVAL_MS);
         timer.unref?.();
       }
     }
   }
+
+  wakeHandler = () => {
+    if (stopped) return;
+    if (polling) {
+      rerunRequested = true;
+      return;
+    }
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    void tick();
+  };
 
   resetStuckJobs()
     .catch((err) => {
@@ -159,6 +187,7 @@ export function startPrintWorker() {
 
   return () => {
     stopped = true;
+    wakeHandler = null;
     if (timer) clearTimeout(timer);
   };
 }

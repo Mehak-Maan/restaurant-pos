@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { wakePrintWorker } from '../printing/worker.js';
 import { loadFullOrder, loadFullOrders } from '../services/orders.js';
 import { verifyAdminPin } from '../utils/adminPin.js';
 import {
@@ -308,6 +309,7 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
       return loadFullOrder(client, orderId);
     });
 
+    wakePrintWorker();
     return res.status(201).json(createdOrder);
   } catch (err) {
     return handleRouteError(res, err, 'POST /orders');
@@ -524,9 +526,26 @@ router.post('/orders/:id/reprint', requireAuth, requireRole('admin', 'cashier'),
         details: { printers, order_no: orderRows[0].order_no },
       });
 
+      if (hasPrinter) {
+        const job = jobs[0];
+        return {
+          id: job.id,
+          order_id: job.order_id,
+          order_no: orderRows[0].order_no,
+          printer: job.printer,
+          is_reprint: job.is_reprint,
+          status: job.status,
+          retries: job.retries,
+          last_error: job.last_error,
+          created_at: job.created_at,
+          printed_at: job.printed_at,
+        };
+      }
+
       return { ok: true, order_id: orderId, jobs };
     });
 
+    wakePrintWorker();
     return res.status(201).json(result);
   } catch (err) {
     return handleRouteError(res, err, 'POST /orders/:id/reprint');

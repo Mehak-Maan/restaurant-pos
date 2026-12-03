@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { printSlip, resolvePrintMode } from '../printing/printers.js';
+import { wakePrintWorker } from '../printing/worker.js';
 import { getSettings } from '../utils/helpers.js';
 
 const router = Router();
@@ -56,6 +57,7 @@ router.post('/print-jobs/:id/retry', requireAuth, requireRole('admin', 'cashier'
       return res.status(404).json({ error: 'Print job not found' });
     }
 
+    wakePrintWorker();
     return res.json(rows[0]);
   } catch (err) {
     console.error('POST /print-jobs/:id/retry failed:', err);
