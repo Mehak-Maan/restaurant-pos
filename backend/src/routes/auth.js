@@ -4,6 +4,8 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
+import { verifyAdminPin } from '../utils/adminPin.js';
+import { handleRouteError, HttpError } from '../utils/helpers.js';
 
 const router = Router();
 
@@ -71,6 +73,20 @@ router.get('/auth/me', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('GET /auth/me failed:', err);
     return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.post('/auth/verify-pin', requireAuth, async (req, res) => {
+  try {
+    const { pin } = req.body || {};
+    if (pin === undefined || pin === null || String(pin).trim() === '') {
+      throw new HttpError(400, 'PIN is required');
+    }
+
+    await verifyAdminPin(req.user.id, pin);
+    return res.json({ ok: true });
+  } catch (err) {
+    return handleRouteError(res, err, 'POST /auth/verify-pin');
   }
 });
 

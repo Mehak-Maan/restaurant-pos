@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "create-user": "node scripts/create-user.js"
+    "create-user": "node scripts/create-user.js",
+    "set-admin-pin": "node scripts/set-admin-pin.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
