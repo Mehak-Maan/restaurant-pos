@@ -36,7 +36,7 @@ export async function verifyAdminPin(userId, pin, dbClient = pool) {
     const nextCount = prev.count + 1;
     const lockedUntil = nextCount >= MAX_ATTEMPTS ? now + LOCKOUT_MS : 0;
     failedAttemptsByUser.set(key, { count: nextCount, lockedUntil });
-    throw new HttpError(401, 'Incorrect admin PIN');
+    throw new HttpError(403, 'Incorrect admin PIN');
   }
 
   failedAttemptsByUser.delete(key);
