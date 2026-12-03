@@ -9,7 +9,7 @@ const router = Router();
 const VALID_JOB_STATUSES = ['pending', 'printing', 'printed', 'failed'];
 const VALID_PRINTERS = ['cashier', 'kitchen'];
 
-router.get('/print-jobs', requireAuth, requireRole('admin'), async (req, res) => {
+router.get('/print-jobs', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
   try {
     const status = req.query.status ?? null;
     if (status !== null && !VALID_JOB_STATUSES.includes(status)) {
