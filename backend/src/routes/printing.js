@@ -90,9 +90,21 @@ router.post('/printers/test', requireAuth, requireRole('admin'), async (req, res
     ];
 
     const result = await printSlip(printer, lines, settings);
-    return res.json({ ok: true, printer, mode, result });
+    return res.json({
+      ok: true,
+      printer,
+      mode,
+      result,
+      message: `Test slip printed on ${printer} printer`,
+    });
   } catch (err) {
-    return res.status(500).json({ ok: false, printer, mode, error: err.message });
+    return res.status(500).json({
+      ok: false,
+      printer,
+      mode,
+      error: err.message,
+      message: `Failed to print test slip on ${printer} printer: ${err.message}`,
+    });
   }
 });
 
