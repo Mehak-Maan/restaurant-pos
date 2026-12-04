@@ -1,10 +1,105 @@
 import { Router } from 'express';
+import { withTransaction } from '../db.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import {
+  getSettings,
+  handleRouteError,
+  HttpError,
+  parseNonNegativeNumber,
+  roundMoney,
+  writeAuditLog,
+} from '../utils/helpers.js';
 
 const router = Router();
 
-// TODO (Mehak): implement. Paths and roles are in the plan doc (API table).
+const STRING_KEYS = new Set([
+  'restaurant_name',
+  'address',
+  'phone',
+  'receipt_footer',
+  'cashier_printer',
+  'kitchen_printer_ip',
+]);
 
-router.get('/settings', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
-router.put('/settings', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
+const PERCENT_KEYS = new Set(['tax_percent', 'service_charge_percent']);
+const NUMBER_KEYS = new Set(['delivery_charge']);
+
+function sanitizeSettings(settings) {
+  const result = { ...settings };
+  delete result.admin_pin_hash;
+  return result;
+}
+
+router.get('/settings', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const settings = await getSettings();
+    return res.json(sanitizeSettings(settings));
+  } catch (err) {
+    return handleRouteError(res, err, 'GET /settings');
+  }
+});
+
+router.put('/settings', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new HttpError(400, 'Request body must be a JSON object');
+    }
+
+    const entries = Object.entries(body);
+    if (entries.length === 0) {
+      throw new HttpError(400, 'At least one setting key is required');
+    }
+
+    const validated = {};
+    for (const [key, rawValue] of entries) {
+      if (STRING_KEYS.has(key)) {
+        if (typeof rawValue !== 'string') {
+          throw new HttpError(400, `${key} must be a string`);
+        }
+        validated[key] = rawValue.trim();
+      } else if (PERCENT_KEYS.has(key)) {
+        const num = parseNonNegativeNumber(rawValue, key);
+        if (num > 100) {
+          throw new HttpError(400, `${key} cannot exceed 100`);
+        }
+        validated[key] = String(roundMoney(num));
+      } else if (NUMBER_KEYS.has(key)) {
+        const num = parseNonNegativeNumber(rawValue, key);
+        validated[key] = String(roundMoney(num));
+      } else {
+        throw new HttpError(400, `Unknown setting: ${key}`);
+      }
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const beforeAll = sanitizeSettings(await getSettings(client));
+      const oldSubset = {};
+
+      for (const [key, value] of Object.entries(validated)) {
+        oldSubset[key] = beforeAll[key] ?? null;
+        await client.query(
+          `INSERT INTO settings (key, value)
+           VALUES ($1, $2)
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+          [key, value]
+        );
+      }
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'settings.update',
+        entity: 'settings',
+        details: { old: oldSubset, new: validated },
+      });
+
+      return sanitizeSettings(await getSettings(client));
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return handleRouteError(res, err, 'PUT /settings');
+  }
+});
 
 export default router;
