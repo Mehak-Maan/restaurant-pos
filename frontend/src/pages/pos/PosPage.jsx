@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  KeyRound,
   LogOut,
   Maximize2,
   Minimize2,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, getLocalDateString } from '../../api';
+import { ChangePasswordModal } from '../../components';
 import CartPanel from './components/CartPanel.jsx';
 import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
 import OrderConfirmModal from './components/OrderConfirmModal.jsx';
@@ -110,8 +112,9 @@ export default function PosPage({ user, onLogout }) {
   const [cashReceived, setCashReceived] = useState('');
   const [validationError, setValidationError] = useState('');
 
-  // Review, Admin PIN & submission state
+  // Review & submission state
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
 
@@ -751,7 +754,7 @@ export default function PosPage({ user, onLogout }) {
   // Desktop keyboard shortcuts: '/' focuses search, 'Esc' clears search, 'Ctrl+Enter' opens review
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (reviewOpen || mobileCartOpen) return;
+      if (reviewOpen || mobileCartOpen || changePasswordOpen) return;
 
       const target = e.target;
       const isTyping =
@@ -790,6 +793,7 @@ export default function PosPage({ user, onLogout }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     activeView,
+    changePasswordOpen,
     handleStartOrderReview,
     isOffline,
     isOrderValid,
@@ -1026,6 +1030,15 @@ export default function PosPage({ user, onLogout }) {
                   {user.role}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setChangePasswordOpen(true)}
+                title="Change my password"
+                aria-label="Change my password"
+                className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+              </button>
               <button
                 type="button"
                 onClick={onLogout}
@@ -1282,6 +1295,11 @@ export default function PosPage({ user, onLogout }) {
         submitting={submitting}
         onBack={() => setReviewOpen(false)}
         onConfirm={handleConfirmPlaceOrder}
+      />
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
       />
     </div>
   );

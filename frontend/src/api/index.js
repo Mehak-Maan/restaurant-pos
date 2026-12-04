@@ -3,8 +3,14 @@
 // VITE_USE_MOCK=false -> data comes from the real backend (/api/...)
 import menu from '../mock/menu.json';
 import initialOrders from '../mock/orders.json';
+import ordersExtra from '../mock/orders_extra.json';
 import reports from '../mock/reports.json';
+import reportsExtra from '../mock/reports_extra.json';
 import purchases from '../mock/purchases.json';
+import purchasesExtra from '../mock/purchases_extra.json';
+import initialSettings from '../mock/settings.json';
+import initialUsers from '../mock/users.json';
+import initialExpenses from '../mock/expenses.json';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 const MOCK_ADMIN_PIN = import.meta.env.VITE_ADMIN_PIN || '1234';
@@ -53,10 +59,49 @@ function notifyUnauthorized() {
 }
 
 // In-memory stores for mock mode so orders and print jobs persist during the session
-const mockOrders = initialOrders.map((order) => ({
+const mockOrders = [...initialOrders, ...ordersExtra].map((order) => ({
   ...order,
   items: order.items ? order.items.map((item) => ({ ...item })) : [],
 }));
+
+// In-memory mock menu store (categories, items, variants, deals)
+const mockMenu = {
+  categories: (menu.categories || []).map((cat) => ({
+    ...cat,
+    items: (cat.items || []).map((item) => ({
+      ...item,
+      variants: (item.variants || []).map((v) => ({ ...v })),
+    })),
+  })),
+  deals: (menu.deals || []).map((deal) => ({
+    ...deal,
+    items: [...(deal.items || [])],
+  })),
+};
+
+// In-memory mock suppliers, purchases, expenses, settings, users
+const mockSuppliers = [
+  ...(purchases.suppliers || []),
+  ...(purchasesExtra.suppliers || []),
+].map((s) => ({ ...s }));
+
+const mockPurchasesList = [
+  ...(purchases.purchases || []),
+  ...(purchasesExtra.purchases || []),
+].map((p) => ({
+  ...p,
+  items: (p.items || []).map((item) => ({ ...item })),
+}));
+
+const mockExpenses = initialExpenses.map((e) => ({ ...e }));
+let mockSettings = { ...initialSettings };
+const mockUsers = initialUsers.map((u) => ({ ...u }));
+const mockUserPasswords = new Map(
+  mockUsers.map((u) => [Number(u.id), u.role === 'admin' ? 'admin123' : 'cashier123'])
+);
+
+const extraPurchaseIds = new Set();
+const extraExpenseIds = new Set();
 
 // Simulated print_jobs store; mockPrintFailMode can be 'none' | 'kitchen' | 'cashier' | 'both'
 const mockPrintJobs = [];
@@ -94,7 +139,7 @@ function cloneOrder(order) {
 
 function buildMockCatalogLookup() {
   const variantsById = new Map();
-  for (const category of menu.categories) {
+  for (const category of mockMenu.categories) {
     for (const item of category.items) {
       for (const variant of item.variants) {
         variantsById.set(variant.id, {
@@ -107,7 +152,7 @@ function buildMockCatalogLookup() {
   }
 
   const dealsById = new Map();
-  for (const deal of menu.deals) {
+  for (const deal of mockMenu.deals) {
     dealsById.set(deal.id, {
       item_name: deal.name,
       variant_name: null,
@@ -123,32 +168,19 @@ function mockLogin(username, password) {
     return Promise.reject(new Error('Mock login disabled'));
   }
 
-  // Test users exist ONLY in mock mode
-  const mockTestUsers = [
-    {
-      id: 1,
-      name: 'Admin',
-      username: 'admin',
-      pass: 'admin123',
-      role: 'admin',
-    },
-    {
-      id: 2,
-      name: 'Rabia',
-      username: 'cashier',
-      pass: 'cashier123',
-      role: 'cashier',
-    },
-  ];
+  const cleanUsername = String(username || '').trim().toLowerCase();
+  const match = mockUsers.find((u) => u.username.toLowerCase() === cleanUsername);
+  const storedPass = match ? mockUserPasswords.get(Number(match.id)) : null;
 
-  const cleanUsername = String(username || '').trim();
-  const match = mockTestUsers.find(
-    (u) => u.username === cleanUsername && u.pass === password
-  );
-
-  if (!match) {
+  if (!match || storedPass !== password) {
     return new Promise((_, reject) =>
       setTimeout(() => reject(new Error('Invalid username or password')), 200)
+    );
+  }
+
+  if (!match.is_active) {
+    return new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Account disabled')), 200)
     );
   }
 
@@ -201,18 +233,46 @@ function mockGetMe() {
     return Promise.reject(new Error('Session user not found'));
   }
 
-  return wait({ ...authUser });
+  const liveUser = mockUsers.find((u) => Number(u.id) === Number(authUser.id));
+  if (!liveUser) {
+    notifyUnauthorized();
+    return Promise.reject(new Error('Session user not found'));
+  }
+  if (!liveUser.is_active) {
+    notifyUnauthorized();
+    return Promise.reject(new Error('Account disabled'));
+  }
+
+  const synced = {
+    id: liveUser.id,
+    name: liveUser.name,
+    username: liveUser.username,
+    role: liveUser.role,
+  };
+  setAuthSession(authToken, synced);
+  return wait({ ...synced });
 }
 
-function mockGetOrders({ date, status, type } = {}) {
+function mockGetOrders({ date, from, to, status, type, payment_status, payment_method, cashier_id } = {}) {
   const filtered = mockOrders.filter((order) => {
     if (date && order.order_date !== date) return false;
+    if (from && order.order_date < from) return false;
+    if (to && order.order_date > to) return false;
     if (status) {
       const normalizedStatus = order.status === 'pending' ? 'placed' : order.status;
       const targetStatus = status === 'pending' ? 'placed' : status;
       if (normalizedStatus !== targetStatus) return false;
     }
     if (type && order.order_type !== type) return false;
+    if (payment_status && order.payment_status !== payment_status) return false;
+    if (payment_method) {
+      if (payment_method === 'unpaid') {
+        if (order.payment_status !== 'unpaid') return false;
+      } else if (order.payment_method !== payment_method) {
+        return false;
+      }
+    }
+    if (cashier_id && Number(order.created_by) !== Number(cashier_id)) return false;
     return true;
   });
 
@@ -296,6 +356,8 @@ function mockCreateOrder(payload) {
     total,
     payment_method: payload.payment_method || 'cash',
     payment_status: payload.payment_method ? 'paid' : 'unpaid',
+    created_by: authUser?.id || null,
+    cashier_name: authUser?.name || authUser?.username || 'Cashier',
     created_at: new Date().toISOString(),
     items: resolvedItems,
   };
@@ -432,6 +494,587 @@ function mockRetryPrintJob(jobId) {
   return wait(clonePrintJob(job));
 }
 
+function cloneMenuData() {
+  return {
+    categories: mockMenu.categories.map((cat) => ({
+      ...cat,
+      items: cat.items.map((item) => ({
+        ...item,
+        variants: item.variants.map((v) => ({ ...v })),
+      })),
+    })),
+    deals: mockMenu.deals.map((deal) => ({
+      ...deal,
+      items: [...(deal.items || [])],
+    })),
+  };
+}
+
+function nextMockId(list) {
+  return list.length > 0 ? Math.max(...list.map((x) => Number(x.id) || 0)) + 1 : 1;
+}
+
+function mockCreateCategory(payload) {
+  const name = String(payload?.name || '').trim();
+  if (!name) return Promise.reject(new Error('Category name is required'));
+  const duplicate = mockMenu.categories.some(
+    (c) => c.name.toLowerCase() === name.toLowerCase()
+  );
+  if (duplicate) return Promise.reject(new Error('Category already exists'));
+  const created = { id: nextMockId(mockMenu.categories), name, items: [] };
+  mockMenu.categories.push(created);
+  return wait({ ...created, items: [] });
+}
+
+function mockUpdateCategory(id, payload) {
+  const cat = mockMenu.categories.find((c) => Number(c.id) === Number(id));
+  if (!cat) return Promise.reject(new Error('Category not found'));
+  const name = String(payload?.name || '').trim();
+  if (!name) return Promise.reject(new Error('Category name is required'));
+  cat.name = name;
+  return wait({ ...cat });
+}
+
+function mockCreateMenuItem(payload) {
+  const categoryId = Number(payload?.category_id);
+  const category = mockMenu.categories.find((c) => Number(c.id) === categoryId);
+  if (!category) return Promise.reject(new Error('Category not found'));
+  const nameEn = String(payload?.name_en || '').trim();
+  const namePrint = String(payload?.name_print || nameEn).trim();
+  if (!nameEn) return Promise.reject(new Error('Item English name is required'));
+  const allItems = mockMenu.categories.flatMap((c) => c.items);
+  const allVariants = allItems.flatMap((i) => i.variants);
+  let nextVarId = nextMockId(allVariants);
+  const variants = (payload?.variants || []).map((v) => ({
+    id: nextVarId++,
+    variant_name: String(v.variant_name || 'Regular').trim(),
+    price: Number(v.price) || 0,
+    is_available: v.is_available !== false,
+  }));
+  const created = {
+    id: nextMockId(allItems),
+    category_id: categoryId,
+    name_en: nameEn,
+    name_ur: payload?.name_ur ? String(payload.name_ur).trim() : null,
+    name_print: namePrint,
+    is_available: payload?.is_available !== false,
+    variants,
+  };
+  category.items.push(created);
+  return wait({ ...created, variants: created.variants.map((v) => ({ ...v })) });
+}
+
+function mockUpdateMenuItem(id, payload) {
+  let foundCat = null;
+  let foundIdx = -1;
+  for (const cat of mockMenu.categories) {
+    const idx = cat.items.findIndex((i) => Number(i.id) === Number(id));
+    if (idx !== -1) {
+      foundCat = cat;
+      foundIdx = idx;
+      break;
+    }
+  }
+  if (!foundCat) return Promise.reject(new Error('Menu item not found'));
+  const existing = foundCat.items[foundIdx];
+  const targetCatId = payload?.category_id ? Number(payload.category_id) : existing.category_id;
+  const updated = {
+    ...existing,
+    category_id: targetCatId,
+    name_en: payload?.name_en !== undefined ? String(payload.name_en).trim() : existing.name_en,
+    name_ur: payload?.name_ur !== undefined ? (String(payload.name_ur).trim() || null) : existing.name_ur,
+    name_print: payload?.name_print !== undefined ? String(payload.name_print).trim() : existing.name_print,
+    is_available: payload?.is_available !== undefined ? Boolean(payload.is_available) : existing.is_available,
+  };
+  if (Array.isArray(payload?.variants)) {
+    const allVariants = mockMenu.categories.flatMap((c) => c.items.flatMap((i) => i.variants));
+    let nextVarId = nextMockId(allVariants);
+    updated.variants = payload.variants.map((v) => ({
+      id: v.id || nextVarId++,
+      variant_name: String(v.variant_name || 'Regular').trim(),
+      price: Number(v.price) || 0,
+      is_available: v.is_available !== false,
+    }));
+  }
+  if (targetCatId !== existing.category_id) {
+    const destCat = mockMenu.categories.find((c) => Number(c.id) === targetCatId);
+    if (!destCat) return Promise.reject(new Error('Target category not found'));
+    foundCat.items.splice(foundIdx, 1);
+    destCat.items.push(updated);
+  } else {
+    foundCat.items[foundIdx] = updated;
+  }
+  return wait({ ...updated, variants: updated.variants.map((v) => ({ ...v })) });
+}
+
+function mockDeleteMenuItem(id) {
+  for (const cat of mockMenu.categories) {
+    const idx = cat.items.findIndex((i) => Number(i.id) === Number(id));
+    if (idx !== -1) {
+      cat.items.splice(idx, 1);
+      return wait({ ok: true, id: Number(id) });
+    }
+  }
+  return Promise.reject(new Error('Menu item not found'));
+}
+
+function mockToggleMenuItemAvailability(id, is_available) {
+  for (const cat of mockMenu.categories) {
+    const item = cat.items.find((i) => Number(i.id) === Number(id));
+    if (item) {
+      item.is_available = Boolean(is_available);
+      return wait({ ...item });
+    }
+  }
+  return Promise.reject(new Error('Menu item not found'));
+}
+
+function mockCreateVariant(menuItemId, payload) {
+  for (const cat of mockMenu.categories) {
+    const item = cat.items.find((i) => Number(i.id) === Number(menuItemId));
+    if (item) {
+      const allVariants = mockMenu.categories.flatMap((c) => c.items.flatMap((i) => i.variants));
+      const created = {
+        id: nextMockId(allVariants),
+        variant_name: String(payload?.variant_name || 'Regular').trim(),
+        price: Number(payload?.price) || 0,
+        is_available: payload?.is_available !== false,
+      };
+      item.variants.push(created);
+      return wait({ ...created });
+    }
+  }
+  return Promise.reject(new Error('Menu item not found'));
+}
+
+function mockUpdateVariant(id, payload) {
+  for (const cat of mockMenu.categories) {
+    for (const item of cat.items) {
+      const variant = item.variants.find((v) => Number(v.id) === Number(id));
+      if (variant) {
+        if (payload?.variant_name !== undefined) {
+          variant.variant_name = String(payload.variant_name).trim();
+        }
+        if (payload?.price !== undefined) {
+          variant.price = Math.max(0, Number(payload.price) || 0);
+        }
+        if (payload?.is_available !== undefined) {
+          variant.is_available = Boolean(payload.is_available);
+        }
+        return wait({ ...variant });
+      }
+    }
+  }
+  return Promise.reject(new Error('Variant not found'));
+}
+
+function mockCreateDeal(payload) {
+  const name = String(payload?.name || '').trim();
+  if (!name) return Promise.reject(new Error('Deal name is required'));
+  const created = {
+    id: nextMockId(mockMenu.deals),
+    name,
+    name_ur: payload?.name_ur ? String(payload.name_ur).trim() : null,
+    price: Math.max(0, Number(payload?.price) || 0),
+    is_available: payload?.is_available !== false,
+    items: (payload?.items || []).map((s) => String(s).trim()).filter(Boolean),
+  };
+  mockMenu.deals.push(created);
+  return wait({ ...created, items: [...created.items] });
+}
+
+function mockUpdateDeal(id, payload) {
+  const deal = mockMenu.deals.find((d) => Number(d.id) === Number(id));
+  if (!deal) return Promise.reject(new Error('Deal not found'));
+  if (payload?.name !== undefined) deal.name = String(payload.name).trim();
+  if (payload?.name_ur !== undefined) deal.name_ur = String(payload.name_ur).trim() || null;
+  if (payload?.price !== undefined) deal.price = Math.max(0, Number(payload.price) || 0);
+  if (payload?.is_available !== undefined) deal.is_available = Boolean(payload.is_available);
+  if (Array.isArray(payload?.items)) {
+    deal.items = payload.items.map((s) => String(s).trim()).filter(Boolean);
+  }
+  return wait({ ...deal, items: [...deal.items] });
+}
+
+function mockCreateSupplier(payload) {
+  const name = String(payload?.name || '').trim();
+  if (!name) return Promise.reject(new Error('Supplier name is required'));
+  const created = {
+    id: nextMockId(mockSuppliers),
+    name,
+    phone: String(payload?.phone || '').trim() || null,
+    notes: String(payload?.notes || '').trim() || null,
+  };
+  mockSuppliers.push(created);
+  return wait({ ...created });
+}
+
+function mockUpdateSupplier(id, payload) {
+  const supplier = mockSuppliers.find((s) => Number(s.id) === Number(id));
+  if (!supplier) return Promise.reject(new Error('Supplier not found'));
+  if (payload?.name !== undefined) supplier.name = String(payload.name).trim();
+  if (payload?.phone !== undefined) supplier.phone = String(payload.phone).trim() || null;
+  if (payload?.notes !== undefined) supplier.notes = String(payload.notes).trim() || null;
+  return wait({ ...supplier });
+}
+
+function mockGetPurchases({ from, to, supplier_id } = {}) {
+  const filtered = mockPurchasesList
+    .filter((p) => {
+      if (from && p.purchase_date < from) return false;
+      if (to && p.purchase_date > to) return false;
+      if (supplier_id && Number(p.supplier_id) !== Number(supplier_id)) return false;
+      return true;
+    })
+    .sort((a, b) => (b.purchase_date || '').localeCompare(a.purchase_date || '') || b.id - a.id)
+    .map((p) => ({
+      ...p,
+      items: (p.items || []).map((it) => ({ ...it })),
+    }));
+  return wait({
+    suppliers: mockSuppliers.map((s) => ({ ...s })),
+    purchases: filtered,
+  });
+}
+
+function mockGetPurchase(id) {
+  const found = mockPurchasesList.find((p) => Number(p.id) === Number(id));
+  if (!found) return Promise.reject(new Error('Purchase not found'));
+  const supplier = mockSuppliers.find((s) => Number(s.id) === Number(found.supplier_id));
+  return wait({
+    ...found,
+    supplier_name: supplier?.name || 'Unknown Supplier',
+    items: (found.items || []).map((it) => ({ ...it })),
+  });
+}
+
+function mockCreatePurchase(payload) {
+  const items = (payload?.items || [])
+    .map((it) => ({
+      item_name: String(it.item_name || '').trim(),
+      qty: Number(it.qty) || 0,
+      unit: String(it.unit || 'kg').trim() || 'pcs',
+      unit_cost: Number(it.unit_cost) || 0,
+    }))
+    .filter((it) => it.item_name && it.qty > 0);
+  if (items.length === 0) {
+    return Promise.reject(new Error('At least one valid purchase item is required'));
+  }
+  const totalAmount = items.reduce((sum, it) => sum + it.qty * it.unit_cost, 0);
+  const created = {
+    id: nextMockId(mockPurchasesList),
+    supplier_id: payload?.supplier_id ? Number(payload.supplier_id) : null,
+    purchase_date: payload?.purchase_date || getLocalDateString(),
+    total_amount: totalAmount,
+    paid_amount: Math.max(0, Number(payload?.paid_amount ?? totalAmount) || 0),
+    notes: String(payload?.notes || '').trim() || null,
+    items,
+  };
+  mockPurchasesList.push(created);
+  extraPurchaseIds.add(created.id);
+  return wait({ ...created, items: created.items.map((it) => ({ ...it })) });
+}
+
+function mockGetPurchaseItemNames() {
+  const names = new Set();
+  for (const p of mockPurchasesList) {
+    for (const it of p.items || []) {
+      if (it.item_name) names.add(it.item_name.trim());
+    }
+  }
+  for (const row of reportsExtra.purchase_items || []) {
+    if (row.item_name) names.add(row.item_name.trim());
+  }
+  return wait(Array.from(names).sort((a, b) => a.localeCompare(b)));
+}
+
+function mockGetExpenses({ from, to } = {}) {
+  const filtered = mockExpenses
+    .filter((e) => {
+      if (from && e.expense_date < from) return false;
+      if (to && e.expense_date > to) return false;
+      return true;
+    })
+    .sort((a, b) => (b.expense_date || '').localeCompare(a.expense_date || '') || b.id - a.id)
+    .map((e) => ({ ...e }));
+  return wait(filtered);
+}
+
+function mockCreateExpense(payload) {
+  const title = String(payload?.title || '').trim();
+  const amount = Number(payload?.amount);
+  if (!title) return Promise.reject(new Error('Expense title is required'));
+  if (Number.isNaN(amount) || amount < 0) {
+    return Promise.reject(new Error('Expense amount must be >= 0'));
+  }
+  const created = {
+    id: nextMockId(mockExpenses),
+    title,
+    amount,
+    expense_date: payload?.expense_date || getLocalDateString(),
+    notes: String(payload?.notes || '').trim() || null,
+  };
+  mockExpenses.push(created);
+  extraExpenseIds.add(created.id);
+  return wait({ ...created });
+}
+
+function mockGetMonthlyReport(year) {
+  const byMonth = new Map();
+  for (const row of reportsExtra.monthly || []) {
+    byMonth.set(row.month, { ...row });
+  }
+  for (const p of mockPurchasesList) {
+    if (!extraPurchaseIds.has(p.id) || !p.purchase_date) continue;
+    const monthKey = `${p.purchase_date.slice(0, 7)}-01`;
+    const row = byMonth.get(monthKey) || {
+      month: monthKey,
+      orders: 0,
+      sales: 0,
+      purchases: 0,
+      expenses: 0,
+      profit: 0,
+    };
+    row.purchases += Number(p.total_amount || 0);
+    row.profit = row.sales - row.purchases - row.expenses;
+    byMonth.set(monthKey, row);
+  }
+  for (const e of mockExpenses) {
+    if (!extraExpenseIds.has(e.id) || !e.expense_date) continue;
+    const monthKey = `${e.expense_date.slice(0, 7)}-01`;
+    const row = byMonth.get(monthKey) || {
+      month: monthKey,
+      orders: 0,
+      sales: 0,
+      purchases: 0,
+      expenses: 0,
+      profit: 0,
+    };
+    row.expenses += Number(e.amount || 0);
+    row.profit = row.sales - row.purchases - row.expenses;
+    byMonth.set(monthKey, row);
+  }
+  let list = Array.from(byMonth.values()).sort((a, b) => a.month.localeCompare(b.month));
+  if (year) {
+    const prefix = String(year);
+    list = list.filter((r) => r.month.startsWith(prefix));
+  }
+  return wait(list);
+}
+
+function mockGetPurchaseItemsReport({ month, from, to } = {}) {
+  const targetMonth = month ? `${String(month).slice(0, 7)}-01` : null;
+  const rowsMap = new Map();
+  for (const row of reportsExtra.purchase_items || []) {
+    if (targetMonth && row.month !== targetMonth) continue;
+    if (from && row.month < `${from.slice(0, 7)}-01`) continue;
+    if (to && row.month > `${to.slice(0, 7)}-01`) continue;
+    const key = `${row.month}|${row.item_name.trim().toLowerCase()}|${row.unit}`;
+    rowsMap.set(key, { ...row });
+  }
+  for (const p of mockPurchasesList) {
+    if (!extraPurchaseIds.has(p.id) || !p.purchase_date) continue;
+    const pMonth = `${p.purchase_date.slice(0, 7)}-01`;
+    if (targetMonth && pMonth !== targetMonth) continue;
+    if (from && p.purchase_date < from) continue;
+    if (to && p.purchase_date > to) continue;
+    for (const it of p.items || []) {
+      const key = `${pMonth}|${it.item_name.trim().toLowerCase()}|${it.unit}`;
+      const existing = rowsMap.get(key) || {
+        month: pMonth,
+        item_name: it.item_name.trim(),
+        unit: it.unit,
+        qty: 0,
+        amount: 0,
+      };
+      existing.qty += Number(it.qty || 0);
+      existing.amount += Number(it.qty || 0) * Number(it.unit_cost || 0);
+      rowsMap.set(key, existing);
+    }
+  }
+  return wait(
+    Array.from(rowsMap.values()).sort((a, b) => b.amount - a.amount)
+  );
+}
+
+function mockUpdateSettings(payload) {
+  mockSettings = {
+    ...mockSettings,
+    ...payload,
+    tax_percent: Math.max(0, Number(payload?.tax_percent ?? mockSettings.tax_percent) || 0),
+    service_charge_percent: Math.max(
+      0,
+      Number(payload?.service_charge_percent ?? mockSettings.service_charge_percent) || 0
+    ),
+    delivery_charge: Math.max(0, Number(payload?.delivery_charge ?? mockSettings.delivery_charge) || 0),
+  };
+  return wait({ ...mockSettings });
+}
+
+function mockCreateUser(payload) {
+  const name = String(payload?.name || '').trim();
+  const username = String(payload?.username || '').trim().toLowerCase();
+  const password = String(payload?.password || '');
+  if (!name || !username) {
+    return Promise.reject(new Error('Name and username are required'));
+  }
+  if (password.length < 8) {
+    return Promise.reject(new Error('Password must be at least 8 characters'));
+  }
+  if (mockUsers.some((u) => u.username.toLowerCase() === username)) {
+    return Promise.reject(new Error('Username already exists'));
+  }
+  const created = {
+    id: nextMockId(mockUsers),
+    name,
+    username,
+    role: payload?.role === 'admin' ? 'admin' : 'cashier',
+    is_active: payload?.is_active !== false,
+    created_at: new Date().toISOString(),
+  };
+  mockUsers.push(created);
+  mockUserPasswords.set(Number(created.id), password);
+  return wait({ ...created });
+}
+
+function isLastActiveAdmin(userId) {
+  const target = mockUsers.find((u) => Number(u.id) === Number(userId));
+  if (!target || target.role !== 'admin' || !target.is_active) return false;
+  const activeAdmins = mockUsers.filter((u) => u.role === 'admin' && u.is_active);
+  return activeAdmins.length <= 1;
+}
+
+function mockUpdateUser(id, payload) {
+  const user = mockUsers.find((u) => Number(u.id) === Number(id));
+  if (!user) return Promise.reject(new Error('User not found'));
+
+  if (payload?.username !== undefined) {
+    const cleanUsername = String(payload.username).trim().toLowerCase();
+    if (!cleanUsername) return Promise.reject(new Error('Username is required'));
+    const dup = mockUsers.some(
+      (u) => Number(u.id) !== Number(id) && u.username.toLowerCase() === cleanUsername
+    );
+    if (dup) return Promise.reject(new Error('Username already exists'));
+    user.username = cleanUsername;
+  }
+
+  const nextRole = payload?.role !== undefined ? (payload.role === 'admin' ? 'admin' : 'cashier') : user.role;
+  const nextActive = payload?.is_active !== undefined ? Boolean(payload.is_active) : user.is_active;
+
+  if (isLastActiveAdmin(id) && (nextRole !== 'admin' || !nextActive)) {
+    return Promise.reject(
+      new Error('Cannot deactivate or demote the last active admin account.')
+    );
+  }
+  if (authUser && Number(authUser.id) === Number(id) && !nextActive) {
+    return Promise.reject(new Error('You cannot deactivate your own logged-in account.'));
+  }
+
+  if (payload?.name !== undefined) {
+    const cleanName = String(payload.name).trim();
+    if (!cleanName) return Promise.reject(new Error('Name is required'));
+    user.name = cleanName;
+  }
+  user.role = nextRole;
+  user.is_active = nextActive;
+
+  if (authUser && Number(authUser.id) === Number(id)) {
+    setAuthSession(authToken, {
+      id: user.id,
+      name: user.name,
+      username: user.username,
+      role: user.role,
+    });
+  }
+
+  return wait({ ...user });
+}
+
+function mockResetUserPassword(id, newPassword) {
+  const user = mockUsers.find((u) => Number(u.id) === Number(id));
+  if (!user) return Promise.reject(new Error('User not found'));
+  const pw = String(newPassword || '');
+  if (pw.length < 8) {
+    return Promise.reject(new Error('Password must be at least 8 characters'));
+  }
+  mockUserPasswords.set(Number(user.id), pw);
+  return wait({ ok: true });
+}
+
+function mockDeleteUser(id) {
+  const idx = mockUsers.findIndex((u) => Number(u.id) === Number(id));
+  if (idx === -1) return Promise.reject(new Error('User not found'));
+
+  if (authUser && Number(authUser.id) === Number(id)) {
+    return Promise.reject(new Error('You cannot remove your own logged-in account.'));
+  }
+  if (isLastActiveAdmin(id)) {
+    return Promise.reject(new Error('Cannot remove the last active admin account.'));
+  }
+
+  const hasOrders = mockOrders.some((o) => Number(o.created_by) === Number(id));
+  if (hasOrders) {
+    mockUsers[idx].is_active = false;
+    return wait({ deleted: false, deactivated: true });
+  }
+
+  mockUsers.splice(idx, 1);
+  mockUserPasswords.delete(Number(id));
+  return wait({ deleted: true, deactivated: false });
+}
+
+function mockChangePassword(oldPassword, newPassword) {
+  if (!authUser) return Promise.reject(new Error('Login required'));
+  const current = mockUserPasswords.get(Number(authUser.id));
+  if (current !== oldPassword) {
+    return Promise.reject(new Error('Current password is incorrect'));
+  }
+  if (!newPassword || String(newPassword).length < 8) {
+    return Promise.reject(new Error('New password must be at least 8 characters'));
+  }
+  mockUserPasswords.set(Number(authUser.id), String(newPassword));
+  return wait({ ok: true });
+}
+
+function mockGetCashierSalesReport({ from, to } = {}) {
+  if (from && to && from.slice(0, 7) === to.slice(0, 7)) {
+    const ym = from.slice(0, 7);
+    const [y, m] = ym.split('-').map(Number);
+    const lastDay = y && m ? `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` : '';
+    const preset = reportsExtra.cashier_sales_by_month?.[ym];
+    if (preset && from === `${ym}-01` && to === lastDay) {
+      return wait(preset.map((r) => ({ ...r })));
+    }
+  }
+
+  const byCashier = new Map();
+  for (const order of mockOrders) {
+    if (from && order.order_date < from) continue;
+    if (to && order.order_date > to) continue;
+    const userId = order.created_by ?? null;
+    const cashierName = order.cashier_name || 'Unassigned';
+    const key = userId !== null ? `id:${userId}` : `name:${cashierName}`;
+    const entry = byCashier.get(key) || {
+      user_id: userId,
+      cashier_name: cashierName,
+      orders: 0,
+      sales: 0,
+      cancelled: 0,
+    };
+    if (order.status === 'cancelled') {
+      entry.cancelled += 1;
+    } else {
+      entry.orders += 1;
+      entry.sales += Number(order.total || 0);
+    }
+    byCashier.set(key, entry);
+  }
+
+  return wait(
+    Array.from(byCashier.values()).sort((a, b) => b.sales - a.sales)
+  );
+}
+
 async function request(method, path, body) {
   const token = authToken || localStorage.getItem(TOKEN_STORAGE_KEY);
   const res = await fetch(`/api${path}`, {
@@ -482,13 +1125,44 @@ export const api = {
   setMockPrintFailMode: (mode) => {
     mockPrintFailMode = mode;
   },
-  getMenu: () => (USE_MOCK ? wait(menu) : request('GET', '/menu')),
+  getMenu: () => (USE_MOCK ? wait(cloneMenuData()) : request('GET', '/menu')),
+  createCategory: (payload) =>
+    USE_MOCK ? mockCreateCategory(payload) : request('POST', '/categories', payload),
+  updateCategory: (id, payload) =>
+    USE_MOCK ? mockUpdateCategory(id, payload) : request('PUT', `/categories/${id}`, payload),
+  createMenuItem: (payload) =>
+    USE_MOCK ? mockCreateMenuItem(payload) : request('POST', '/menu-items', payload),
+  updateMenuItem: (id, payload) =>
+    USE_MOCK ? mockUpdateMenuItem(id, payload) : request('PUT', `/menu-items/${id}`, payload),
+  deleteMenuItem: (id) =>
+    USE_MOCK ? mockDeleteMenuItem(id) : request('DELETE', `/menu-items/${id}`),
+  toggleMenuItemAvailability: (id, is_available) =>
+    USE_MOCK
+      ? mockToggleMenuItemAvailability(id, is_available)
+      : request('PATCH', `/menu-items/${id}/availability`, { is_available }),
+  createVariant: (menuItemId, payload) =>
+    USE_MOCK
+      ? mockCreateVariant(menuItemId, payload)
+      : request('POST', `/menu-items/${menuItemId}/variants`, payload),
+  updateVariant: (id, payload) =>
+    USE_MOCK ? mockUpdateVariant(id, payload) : request('PUT', `/variants/${id}`, payload),
+  getDeals: () =>
+    USE_MOCK ? wait(cloneMenuData().deals) : request('GET', '/deals'),
+  createDeal: (payload) =>
+    USE_MOCK ? mockCreateDeal(payload) : request('POST', '/deals', payload),
+  updateDeal: (id, payload) =>
+    USE_MOCK ? mockUpdateDeal(id, payload) : request('PUT', `/deals/${id}`, payload),
   getOrders: (params = {}) => {
     if (USE_MOCK) return mockGetOrders(params);
     const qs = new URLSearchParams();
     if (params.date) qs.set('date', params.date);
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
     if (params.status) qs.set('status', params.status);
     if (params.type) qs.set('type', params.type);
+    if (params.payment_status) qs.set('payment_status', params.payment_status);
+    if (params.payment_method) qs.set('payment_method', params.payment_method);
+    if (params.cashier_id) qs.set('cashier_id', params.cashier_id);
     const query = qs.toString();
     return request('GET', `/orders${query ? `?${query}` : ''}`);
   },
@@ -526,9 +1200,149 @@ export const api = {
     }
     return request('POST', '/auth/verify-pin', { pin });
   },
-  getSalesReport: () => (USE_MOCK ? wait(reports) : request('GET', '/reports/sales')),
-  getMonthlyReport: () => (USE_MOCK ? wait(reports.monthly) : request('GET', '/reports/monthly')),
-  getPurchaseItemsReport: () => (USE_MOCK ? wait(reports.purchase_items) : request('GET', '/reports/purchase-items')),
-  getPurchases: () => (USE_MOCK ? wait(purchases) : request('GET', '/purchases')),
-  // TODO: add the rest of the calls from the API table in the plan doc, same pattern.
+  getSalesReport: (params = {}) => {
+    if (USE_MOCK) {
+      return wait({
+        ...reports,
+        top_items: reportsExtra.top_items || reports.top_items,
+      });
+    }
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.group) qs.set('group', params.group);
+    const query = qs.toString();
+    return request('GET', `/reports/sales${query ? `?${query}` : ''}`);
+  },
+  getTopItemsReport: (params = {}) => {
+    if (USE_MOCK) return wait(reportsExtra.top_items || reports.top_items);
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    const query = qs.toString();
+    return request('GET', `/reports/top-items${query ? `?${query}` : ''}`);
+  },
+  getMonthlyReport: (year) => {
+    if (USE_MOCK) return mockGetMonthlyReport(year);
+    const qs = year
+      ? `?from=${encodeURIComponent(`${year}-01-01`)}&to=${encodeURIComponent(`${year}-12-31`)}`
+      : '';
+    return request('GET', `/reports/monthly${qs}`);
+  },
+  getPurchaseItemsReport: (params = {}) => {
+    if (USE_MOCK) return mockGetPurchaseItemsReport(params);
+    const qs = new URLSearchParams();
+    let from = params.from;
+    let to = params.to;
+    if (!from && !to && params.month) {
+      const ym = String(params.month).slice(0, 7);
+      const [y, m] = ym.split('-').map(Number);
+      if (y && m) {
+        from = `${ym}-01`;
+        const lastDay = new Date(y, m, 0).getDate();
+        to = `${ym}-${String(lastDay).padStart(2, '0')}`;
+      }
+    }
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const query = qs.toString();
+    return request('GET', `/reports/purchase-items${query ? `?${query}` : ''}`);
+  },
+  getPurchasesReport: (params = {}) => {
+    if (USE_MOCK) return wait(reports.daily_purchases || []);
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    const query = qs.toString();
+    return request('GET', `/reports/purchases${query ? `?${query}` : ''}`);
+  },
+  getProfitReport: (params = {}) => {
+    if (USE_MOCK) return mockGetMonthlyReport(params.year);
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    const query = qs.toString();
+    return request('GET', `/reports/profit${query ? `?${query}` : ''}`);
+  },
+  getCashierSalesReport: (params = {}) => {
+    if (USE_MOCK) return mockGetCashierSalesReport(params);
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    const query = qs.toString();
+    return request('GET', `/reports/cashier-sales${query ? `?${query}` : ''}`);
+  },
+  getSuppliers: () =>
+    USE_MOCK ? wait(mockSuppliers.map((s) => ({ ...s }))) : request('GET', '/suppliers'),
+  createSupplier: (payload) =>
+    USE_MOCK ? mockCreateSupplier(payload) : request('POST', '/suppliers', payload),
+  updateSupplier: (id, payload) =>
+    USE_MOCK ? mockUpdateSupplier(id, payload) : request('PUT', `/suppliers/${id}`, payload),
+  getPurchases: (params = {}) => {
+    if (USE_MOCK) return mockGetPurchases(params);
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.supplier_id) qs.set('supplier_id', params.supplier_id);
+    const query = qs.toString();
+    return request('GET', `/purchases${query ? `?${query}` : ''}`);
+  },
+  getPurchase: (id) =>
+    USE_MOCK ? mockGetPurchase(id) : request('GET', `/purchases/${id}`),
+  createPurchase: (payload) =>
+    USE_MOCK ? mockCreatePurchase(payload) : request('POST', '/purchases', payload),
+  getPurchaseItemNames: () =>
+    USE_MOCK ? mockGetPurchaseItemNames() : request('GET', '/purchase-item-names'),
+  getExpenses: (params = {}) => {
+    if (USE_MOCK) return mockGetExpenses(params);
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    const query = qs.toString();
+    return request('GET', `/expenses${query ? `?${query}` : ''}`);
+  },
+  createExpense: (payload) =>
+    USE_MOCK ? mockCreateExpense(payload) : request('POST', '/expenses', payload),
+  getSettings: () =>
+    USE_MOCK ? wait({ ...mockSettings }) : request('GET', '/settings'),
+  updateSettings: (payload) =>
+    USE_MOCK ? mockUpdateSettings(payload) : request('PUT', '/settings', payload),
+  getUsers: () =>
+    USE_MOCK ? wait(mockUsers.map((u) => ({ ...u }))) : request('GET', '/users'),
+  createUser: (payload) =>
+    USE_MOCK ? mockCreateUser(payload) : request('POST', '/users', payload),
+  updateUser: (id, payload) =>
+    USE_MOCK ? mockUpdateUser(id, payload) : request('PUT', `/users/${id}`, payload),
+  resetUserPassword: (id, new_password) =>
+    USE_MOCK
+      ? mockResetUserPassword(id, new_password)
+      : request('POST', `/users/${id}/reset-password`, { new_password }),
+  deleteUser: (id) =>
+    USE_MOCK ? mockDeleteUser(id) : request('DELETE', `/users/${id}`),
+  changePassword: async (old_password, new_password) => {
+    if (USE_MOCK) return mockChangePassword(old_password, new_password);
+    const data = await request('POST', '/auth/change-password', { old_password, new_password });
+    if (data?.token) {
+      setAuthSession(data.token, authUser);
+    }
+    return data;
+  },
+  testPrinter: (printer) =>
+    USE_MOCK
+      ? new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve({
+                ok: true,
+                printer,
+                message: `Test slip printed to ${printer} printer (${
+                  printer === 'cashier'
+                    ? mockSettings.cashier_printer
+                    : mockSettings.kitchen_printer_ip
+                })`,
+              }),
+            300
+          )
+        )
+      : request('POST', '/printers/test', { printer }),
 };
