@@ -1,7 +1,11 @@
 import pg from 'pg';
 import { config } from './config.js';
 
-export const pool = new pg.Pool({ connectionString: config.databaseUrl });
+export const pool = new pg.Pool({
+  connectionString: config.databaseUrl,
+  // Ensure CURRENT_DATE and date_trunc use Pakistan restaurant time
+  options: '-c timezone=Asia/Karachi',
+});
 
 export const query = (text, params) => pool.query(text, params);
 
