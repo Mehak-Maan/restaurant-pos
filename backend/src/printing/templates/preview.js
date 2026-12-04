@@ -32,7 +32,48 @@ function assertValidSlip(name, lines) {
   }
 }
 
-for (const order of orders) {
+const extraSampleOrder = {
+  id: 3,
+  order_date: '2026-12-04',
+  order_no: 3,
+  order_type: 'delivery',
+  customer_name: 'Bilal',
+  customer_phone: '0300-1234567',
+  delivery_address: 'House 12, Street 3, Near 482 Adda',
+  status: 'completed',
+  subtotal: 4000.0,
+  discount: 100.0,
+  tax_percent: 5,
+  tax_amount: 195.0,
+  service_charge: 50.0,
+  delivery_charge: 100.0,
+  total: 4245.0,
+  payment_method: 'cash',
+  payment_status: 'paid',
+  items: [
+    {
+      deal_id: 4,
+      item_name: 'Deal 4',
+      variant_name: 'Deal',
+      qty: 1,
+      unit_price: 2050.0,
+      line_total: 2050.0,
+      notes: 'Fajita and Tikka',
+      deal_items: ['2 Medium Pizza', '1 Litre Drink'],
+    },
+    {
+      variant_id: 999,
+      item_name: 'Khan Dera Special Stuffed Crust Malai Boti Pizza',
+      variant_name: 'XL',
+      qty: 1,
+      unit_price: 1950.0,
+      line_total: 1950.0,
+      notes: null,
+    },
+  ],
+};
+
+for (const order of [...orders, extraSampleOrder]) {
   const receipt = buildReceipt(order, settings);
   const kitchen = buildKitchenTicket(order);
 
