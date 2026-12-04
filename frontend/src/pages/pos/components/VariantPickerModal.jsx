@@ -19,14 +19,14 @@ export default function VariantPickerModal({ item, onSelect, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-0 sm:p-4 animate-pos-fade"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="variant-picker-title"
     >
       <div
-        className="w-full sm:max-w-md bg-[var(--pos-card)] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[var(--pos-border)] overflow-hidden"
+        className="w-full sm:max-w-md bg-[var(--pos-card)] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[var(--pos-border)] overflow-hidden animate-pos-sheet"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--pos-border)] bg-[var(--pos-surface)]">

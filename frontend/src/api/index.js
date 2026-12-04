@@ -69,11 +69,8 @@ function shouldFailPrinter(printer) {
 }
 
 export function getLocalDateString() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  // Restaurant day is Asia/Karachi, not the browser clock
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(new Date());
 }
 
 function clonePrintJob(job) {
