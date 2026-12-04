@@ -87,8 +87,8 @@ export async function writeAuditLog(client, { userId, action, entity, entityId =
   );
 }
 
-export function validatePasswordForRole(password, role, fieldLabel = 'Password') {
-  const minLength = role === 'admin' ? 8 : 6;
+export function validatePasswordForRole(password, _role, fieldLabel = 'Password') {
+  const minLength = 8;
   if (typeof password !== 'string' || password.length < minLength) {
     throw new HttpError(400, `${fieldLabel} must be at least ${minLength} characters`);
   }

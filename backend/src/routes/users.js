@@ -49,12 +49,10 @@ router.post('/users', requireAuth, requireRole('admin'), async (req, res) => {
     if (!cleanUsername) {
       throw new HttpError(400, 'username is required');
     }
-    if (typeof password !== 'string' || password.length < 6) {
-      throw new HttpError(400, 'password must be at least 6 characters');
-    }
     if (!VALID_ROLES.includes(role)) {
       throw new HttpError(400, 'role must be admin or cashier');
     }
+    validatePasswordForRole(password, role, 'password');
 
     const passwordHash = await bcrypt.hash(password, 10);
 
@@ -110,11 +108,6 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
     if (is_active !== undefined && typeof is_active !== 'boolean') {
       throw new HttpError(400, 'is_active must be a boolean');
     }
-    if (password !== undefined && (typeof password !== 'string' || password.length < 6)) {
-      throw new HttpError(400, 'password must be at least 6 characters');
-    }
-
-    const nextHash = password !== undefined ? await bcrypt.hash(password, 10) : null;
 
     const updated = await withTransaction(async (client) => {
       const { rows: existingRows } = await client.query(
@@ -132,6 +125,11 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
       const nextUsername = nextUsernameInput !== undefined ? nextUsernameInput : existing.username;
       const nextRole = role !== undefined ? role : existing.role;
       const nextActive = is_active !== undefined ? is_active : existing.is_active;
+
+      if (password !== undefined) {
+        validatePasswordForRole(password, nextRole, 'password');
+      }
+      const nextHash = password !== undefined ? await bcrypt.hash(password, 10) : null;
 
       if (nextUsernameInput !== undefined) {
         const { rows: dupRows } = await client.query(
