@@ -5,6 +5,7 @@ import {
   formatMoney,
   formatOrderDateTime,
   formatOrderTypeLabel,
+  formatSlipItemName,
   lrLine,
   toAscii,
   wrapText,
@@ -53,9 +54,7 @@ export function buildReceipt(order = {}, settings = {}) {
 
   // Items
   for (const item of order.items || []) {
-    const rawName = item.name_print || item.item_name || 'Item';
-    const variant = item.variant_name ? ` (${item.variant_name})` : '';
-    const fullName = toAscii(`${rawName}${variant}`);
+    const fullName = formatSlipItemName(item);
     const qtyStr = String(item.qty ?? 1).padStart(3, ' ');
     const amtStr = formatMoney(item.line_total ?? Number(item.qty || 1) * Number(item.unit_price || 0)).padStart(9, ' ');
     const rightCol = `${qtyStr} ${amtStr}`; // 13 chars
@@ -100,12 +99,17 @@ export function buildReceipt(order = {}, settings = {}) {
   lines.push(lrLine('TOTAL', formatMoney(order.total)));
   lines.push(divider('='));
 
-  const payMethod = order.payment_method
-    ? toAscii(order.payment_method).toUpperCase()
-    : 'UNPAID';
-  const payStatus =
-    order.payment_status === 'paid' ? 'PAID' : 'UNPAID';
-  lines.push(lrLine(`Payment: ${payMethod}`, `Status: ${payStatus}`));
+  if (order.payment_method) {
+    const payMethod = toAscii(order.payment_method).toUpperCase();
+    const payStatus = order.payment_status === 'paid' ? 'PAID' : 'UNPAID';
+    lines.push(lrLine(`Payment: ${payMethod}`, `Status: ${payStatus}`));
+  } else {
+    lines.push(
+      order.payment_status === 'paid'
+        ? lrLine('Payment: Pending', 'Status: PAID')
+        : 'Payment: Pending'
+    );
+  }
 
   lines.push(divider('-'));
   lines.push(...centerWrapped(footer));

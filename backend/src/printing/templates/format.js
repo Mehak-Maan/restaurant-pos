@@ -101,3 +101,14 @@ export function formatOrderDateTime(order) {
 export function divider(char = '-', width = SLIP_WIDTH) {
   return char.repeat(width);
 }
+
+const HIDDEN_VARIANTS = new Set(['regular', 'deal', 'platter']);
+
+export function formatSlipItemName(item = {}) {
+  const rawName = toAscii(item.name_print || item.item_name || 'Item');
+  const variant = toAscii(item.variant_name);
+  if (!variant || HIDDEN_VARIANTS.has(variant.toLowerCase())) {
+    return rawName;
+  }
+  return `${rawName} (${variant})`;
+}

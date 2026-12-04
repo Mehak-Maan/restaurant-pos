@@ -4,6 +4,7 @@ import {
   divider,
   formatOrderDateTime,
   formatOrderTypeLabel,
+  formatSlipItemName,
   lrLine,
   toAscii,
   wrapText,
@@ -53,9 +54,8 @@ export function buildKitchenTicket(order = {}) {
 
   for (const item of order.items || []) {
     const qty = `${item.qty ?? 1}x`.padEnd(4, ' ');
-    const name = toAscii(item.name_print || item.item_name || 'Item');
-    const variant = item.variant_name ? ` (${toAscii(item.variant_name)})` : '';
-    const itemLines = wrapText(`${qty} ${name}${variant}`, SLIP_WIDTH, '');
+    const displayName = formatSlipItemName(item);
+    const itemLines = wrapText(`${qty} ${displayName}`, SLIP_WIDTH, '');
     if (itemLines.length > 0) {
       lines.push(itemLines[0]);
       for (let i = 1; i < itemLines.length; i++) {
