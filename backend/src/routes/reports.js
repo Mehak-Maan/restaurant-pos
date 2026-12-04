@@ -156,18 +156,36 @@ router.get('/reports/monthly', requireAuth, requireRole('admin'), async (req, re
 
 router.get('/reports/purchase-items', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const defaultMonth = getKarachiToday().slice(0, 7);
-    const monthParam = req.query.month ? String(req.query.month) : defaultMonth;
-    if (!/^\d{4}-\d{2}$/.test(monthParam) || !isValidDateString(`${monthParam}-01`)) {
-      throw new HttpError(400, 'month must be in YYYY-MM format');
+    let from;
+    let to;
+
+    if (req.query.from || req.query.to) {
+      ({ from, to } = resolveDateRange(req.query.from, req.query.to));
+    } else if (req.query.month) {
+      const monthParam = String(req.query.month);
+      if (!/^\d{4}-\d{2}$/.test(monthParam) || !isValidDateString(`${monthParam}-01`)) {
+        throw new HttpError(400, 'month must be in YYYY-MM format');
+      }
+      const [year, month] = monthParam.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      from = `${monthParam}-01`;
+      to = `${monthParam}-${String(lastDay).padStart(2, '0')}`;
+    } else {
+      ({ from, to } = resolveDateRange(undefined, undefined));
     }
 
     const { rows } = await query(
-      `SELECT to_char(month, 'YYYY-MM-DD') AS month, item_name, unit, qty, amount
-       FROM v_monthly_purchase_items
-       WHERE month = ($1 || '-01')::date
-       ORDER BY amount DESC, item_name ASC`,
-      [monthParam]
+      `SELECT to_char(date_trunc('month', p.purchase_date)::date, 'YYYY-MM-DD') AS month,
+              MIN(trim(pi.item_name)) AS item_name,
+              pi.unit,
+              SUM(pi.qty) AS qty,
+              SUM(pi.line_total) AS amount
+       FROM purchase_items pi
+       JOIN purchases p ON p.id = pi.purchase_id
+       WHERE p.purchase_date BETWEEN $1::date AND $2::date
+       GROUP BY date_trunc('month', p.purchase_date)::date, lower(trim(pi.item_name)), pi.unit
+       ORDER BY month ASC, amount DESC, item_name ASC`,
+      [from, to]
     );
 
     return res.json(
