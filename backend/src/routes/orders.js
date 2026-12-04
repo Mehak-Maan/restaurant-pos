@@ -3,7 +3,6 @@ import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wakePrintWorker } from '../printing/worker.js';
 import { loadFullOrder, loadFullOrders } from '../services/orders.js';
-import { verifyAdminPin } from '../utils/adminPin.js';
 import {
   getSettings,
   handleRouteError,
@@ -38,7 +37,6 @@ function validateOrderRequest(body) {
     customer_phone = null,
     delivery_address = null,
     discount = 0,
-    admin_pin = null,
     notes = null,
     payment_method = null,
     items,
@@ -106,11 +104,6 @@ function validateOrderRequest(body) {
     });
   }
 
-  const cleanAdminPin =
-    admin_pin !== undefined && admin_pin !== null && String(admin_pin).trim() !== ''
-      ? String(admin_pin).trim()
-      : null;
-
   return {
     data: {
       order_type,
@@ -119,7 +112,6 @@ function validateOrderRequest(body) {
       customer_phone: typeof customer_phone === 'string' && customer_phone.trim() ? customer_phone.trim() : null,
       delivery_address: typeof delivery_address === 'string' && delivery_address.trim() ? delivery_address.trim() : null,
       discount: roundMoney(rawDiscount),
-      admin_pin: cleanAdminPin,
       notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
       payment_method: normalizedPaymentMethod,
       items: normalizedItems,
@@ -208,18 +200,6 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
         throw new HttpError(400, 'discount cannot exceed subtotal');
       }
 
-      // Server-side guard: discounts over 10% require an admin user or a valid admin PIN
-      let bigDiscountApproved = false;
-      if (data.discount * 10 > subtotal) {
-        if (req.user.role !== 'admin') {
-          if (!data.admin_pin) {
-            throw new HttpError(403, 'Discount over 10% needs admin approval');
-          }
-          await verifyAdminPin(req.user.id, data.admin_pin, client);
-        }
-        bigDiscountApproved = true;
-      }
-
       const settings = await getSettings(client);
       const taxPercent = toNumber(settings.tax_percent) ?? 0;
       const serviceChargePercent = toNumber(settings.service_charge_percent) ?? 0;
@@ -297,16 +277,6 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
          VALUES ($1, 'cashier', 'pending'), ($1, 'kitchen', 'pending')`,
         [orderId]
       );
-
-      if (bigDiscountApproved) {
-        await writeAuditLog(client, {
-          userId: req.user.id,
-          action: 'order.big_discount',
-          entity: 'orders',
-          entityId: orderId,
-          details: { order_no: orderNo, subtotal, discount: data.discount },
-        });
-      }
 
       return loadFullOrder(client, orderId);
     });
