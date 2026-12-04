@@ -28,6 +28,14 @@ export default function DashboardPage() {
   const [monthly, setMonthly] = useState([]);
 
   const today = getLocalDateString();
+  const sevenDaysAgo = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
   const currentMonthPrefix = today.slice(0, 7);
 
   const loadData = useCallback(async () => {
@@ -37,7 +45,7 @@ export default function DashboardPage() {
       const [ordersRes, cashierRes, salesRes, monthlyRes] = await Promise.all([
         api.getOrders({ date: today }),
         api.getCashierSalesReport({ from: today, to: today }),
-        api.getSalesReport(),
+        api.getSalesReport({ from: sevenDaysAgo, to: today }),
         api.getMonthlyReport(),
       ]);
       setTodayOrders(Array.isArray(ordersRes) ? ordersRes : []);
@@ -49,7 +57,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [today]);
+  }, [today, sevenDaysAgo]);
 
   useEffect(() => {
     loadData();

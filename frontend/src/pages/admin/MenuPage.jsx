@@ -213,6 +213,10 @@ export default function MenuPage() {
       setItemFormError('Print name (receipt/kitchen) is required.');
       return;
     }
+    if (itemForm.name_print.trim().length > 32) {
+      setItemFormError('Print name must be at most 32 characters.');
+      return;
+    }
     if (itemForm.variants.length === 0) {
       setItemFormError('Add at least one variant/price.');
       return;
@@ -621,7 +625,9 @@ export default function MenuPage() {
                                   {v.variant_name}:
                                 </span>
                                 <span className="font-bold text-[#EA580C]">
-                                  {formatRs(v.price)}
+                                  {v.price === null || v.price === undefined
+                                    ? 'Not set'
+                                    : formatRs(v.price)}
                                 </span>
                               </button>
                             );
@@ -801,7 +807,7 @@ export default function MenuPage() {
                 setItemForm((prev) => ({
                   ...prev,
                   name_en: val,
-                  name_print: prev.id ? prev.name_print : val,
+                  name_print: prev.id ? prev.name_print : val.slice(0, 32),
                 }));
               }}
               placeholder="e.g. Chicken Biryani"
@@ -820,8 +826,9 @@ export default function MenuPage() {
 
             <Input
               id="item-name-print"
-              label="Slip Print Name (ASCII)"
+              label="Slip Print Name (ASCII, max 32)"
               required
+              maxLength={32}
               value={itemForm.name_print}
               onChange={(e) =>
                 setItemForm((prev) => ({ ...prev, name_print: e.target.value }))

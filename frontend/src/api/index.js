@@ -1227,7 +1227,9 @@ export const api = {
   },
   getMonthlyReport: (year) => {
     if (USE_MOCK) return mockGetMonthlyReport(year);
-    const qs = year ? `?year=${encodeURIComponent(year)}` : '';
+    const qs = year
+      ? `?from=${encodeURIComponent(`${year}-01-01`)}&to=${encodeURIComponent(`${year}-12-31`)}`
+      : '';
     return request('GET', `/reports/monthly${qs}`);
   },
   getPurchaseItemsReport: (params = {}) => {

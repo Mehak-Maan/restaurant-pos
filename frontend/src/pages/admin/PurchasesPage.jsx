@@ -181,6 +181,10 @@ export default function PurchasesPage() {
       setPurchaseFormError('Paid amount must be >= 0.');
       return;
     }
+    if (paid > purchaseGrandTotal) {
+      setPurchaseFormError('Paid amount cannot exceed grand total.');
+      return;
+    }
 
     try {
       setPurchaseSaving(true);

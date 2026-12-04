@@ -73,12 +73,14 @@ export default function SettingsPage() {
     if (
       Number.isNaN(tax) ||
       tax < 0 ||
+      tax > 100 ||
       Number.isNaN(service) ||
       service < 0 ||
+      service > 100 ||
       Number.isNaN(delivery) ||
       delivery < 0
     ) {
-      setError('Tax %, service charge %, and delivery charge must be >= 0.');
+      setError('Tax % and service charge % must be 0-100, and delivery charge >= 0.');
       return;
     }
 
@@ -198,6 +200,7 @@ export default function SettingsPage() {
               label="Tax (%)"
               type="number"
               min="0"
+              max="100"
               step="0.5"
               value={form.tax_percent}
               onChange={(e) =>
@@ -209,6 +212,7 @@ export default function SettingsPage() {
               label="Service Charge (%)"
               type="number"
               min="0"
+              max="100"
               step="0.5"
               value={form.service_charge_percent}
               onChange={(e) =>

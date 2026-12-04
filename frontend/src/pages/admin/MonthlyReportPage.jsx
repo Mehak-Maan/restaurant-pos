@@ -84,7 +84,12 @@ export default function MonthlyReportPage() {
 
   useEffect(() => {
     if (!cashierFrom && !cashierTo) return;
+    if (cashierFrom && cashierTo && cashierFrom > cashierTo) {
+      setError('Cashier sales from date cannot be after to date.');
+      return;
+    }
     let active = true;
+    setError('');
     setCashierLoading(true);
     api
       .getCashierSalesReport({
