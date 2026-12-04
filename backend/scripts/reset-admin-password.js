@@ -2,16 +2,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const [, , usernameArg, newPasswordArg] = process.argv;
-const username = String(usernameArg || '').trim();
-const newPassword = String(newPasswordArg || '');
+const username = typeof usernameArg === 'string' ? usernameArg.trim() : '';
+const newPassword = typeof newPasswordArg === 'string' ? newPasswordArg : '';
 
 if (!username || !newPasswordArg) {
   console.error('Usage: node backend/scripts/reset-admin-password.js <username> <new_password>');
   process.exit(1);
 }
 
-if (newPassword.length < 6) {
-  console.error('Error: Password must be at least 6 characters long.');
+if (newPassword.length < 8) {
+  console.error('Error: Password must be at least 8 characters long.');
   process.exit(1);
 }
 
@@ -34,7 +34,12 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 try {
   const passwordHash = await bcrypt.hash(newPassword, 10);
   const result = await pool.query(
-    'UPDATE users SET password_hash = $1, is_active = true WHERE username = $2 RETURNING id, username, role',
+    `UPDATE users
+     SET password_hash = $1,
+         is_active = true,
+         token_version = token_version + 1
+     WHERE lower(username) = lower($2)
+     RETURNING id, username, role, token_version`,
     [passwordHash, username]
   );
 
@@ -44,7 +49,7 @@ try {
   } else {
     const updated = result.rows[0];
     console.log(
-      `Password reset and account activated for "${updated.username}" (role: ${updated.role}, id: ${updated.id}).`
+      `Password reset and account activated for "${updated.username}" (role: ${updated.role}, id: ${updated.id}, token_version: ${updated.token_version}). Old sessions invalidated.`
     );
   }
 } catch (err) {

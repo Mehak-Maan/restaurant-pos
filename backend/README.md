@@ -32,7 +32,7 @@ Run this once directly on the restaurant PC after loading `schema.sql`, installi
 node backend/scripts/create-user.js "Zeenat" admin StrongPass123 admin
 ```
 
-Password must be at least 6 characters and role must be `admin` or `cashier`. Once signed in as the first admin, create a second admin account (and cashier accounts) from the Admin Panel's **Users** page so you have a backup admin.
+Password must be at least 8 characters for `admin` (6 for `cashier`) and role must be `admin` or `cashier`. Once signed in as the first admin, create a second admin account (and cashier accounts) from the Admin Panel's **Users** page so you have a backup admin.
 
 ## Forgot the admin password
 If the admin password is forgotten or all admin accounts are locked/deactivated, someone trusted with physical access to the restaurant PC can reset it locally using the recovery script:
@@ -47,5 +47,5 @@ If the admin password is forgotten or all admin accounts are locked/deactivated,
    ```
    node backend/scripts/reset-admin-password.js admin NewPass123
    ```
-4. The password must be at least 6 characters. The script hashes the new password with `bcryptjs`, updates `users.password_hash`, and re-activates the account (`is_active = true`).
+4. The password must be at least 8 characters. The script hashes the new password with `bcryptjs`, updates `users.password_hash`, bumps `token_version` so old logins stop working, and re-activates the account (`is_active = true`).
 5. **Security note:** Run this script only directly on the restaurant PC by a trusted owner/administrator — never expose it over the network.
