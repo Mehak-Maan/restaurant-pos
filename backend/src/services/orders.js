@@ -13,7 +13,7 @@ export async function loadFullOrders(client, orderIds) {
             o.table_no, o.customer_name, o.customer_phone, o.delivery_address, o.status,
             o.subtotal, o.discount, o.tax_percent, o.tax_amount, o.service_charge,
             o.delivery_charge, o.total, o.payment_method, o.payment_status, o.notes,
-            u.name AS cashier_name, o.created_at
+            o.created_by, u.name AS cashier_name, o.created_at
      FROM orders o
      LEFT JOIN users u ON u.id = o.created_by
      WHERE o.id = ANY($1::int[])`,
@@ -85,6 +85,7 @@ export async function loadFullOrders(client, orderIds) {
       payment_method: order.payment_method,
       payment_status: order.payment_status,
       notes: order.notes,
+      created_by: order.created_by ?? null,
       cashier_name: order.cashier_name ?? null,
       created_at: order.created_at,
       items: itemsByOrder.get(order.id) || [],
