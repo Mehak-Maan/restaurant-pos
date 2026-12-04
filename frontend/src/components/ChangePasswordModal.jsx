@@ -70,8 +70,8 @@ export default function ChangePasswordModal({ open, onClose }) {
       setError('Current password is required.');
       return;
     }
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -132,12 +132,12 @@ export default function ChangePasswordModal({ open, onClose }) {
 
         <PasswordInput
           id="cp-new"
-          label="New Password (min 6 characters)"
+          label="New Password (min 8 characters)"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           show={showNew}
           onToggleShow={() => setShowNew((v) => !v)}
-          placeholder="Minimum 6 characters"
+          placeholder="Minimum 8 characters"
         />
 
         <PasswordInput

@@ -135,7 +135,8 @@ export default function UsersPage({ currentUser }) {
     e.preventDefault();
     setUserFormError('');
 
-    if (!userForm.name.trim() || !userForm.username.trim()) {
+    const cleanUsername = userForm.username.trim().toLowerCase();
+    if (!userForm.name.trim() || !cleanUsername) {
       setUserFormError('Name and username are required.');
       return;
     }
@@ -145,7 +146,7 @@ export default function UsersPage({ currentUser }) {
         setSavingUser(true);
         await api.updateUser(userForm.id, {
           name: userForm.name.trim(),
-          username: userForm.username.trim(),
+          username: cleanUsername,
           role: userForm.role,
           is_active: userForm.is_active,
         });
@@ -160,8 +161,8 @@ export default function UsersPage({ currentUser }) {
       return;
     }
 
-    if (userForm.password.length < 6) {
-      setUserFormError('Password must be at least 6 characters.');
+    if (userForm.password.length < 8) {
+      setUserFormError('Password must be at least 8 characters.');
       return;
     }
 
@@ -169,7 +170,7 @@ export default function UsersPage({ currentUser }) {
       setSavingUser(true);
       await api.createUser({
         name: userForm.name.trim(),
-        username: userForm.username.trim(),
+        username: cleanUsername,
         password: userForm.password,
         role: userForm.role,
       });
@@ -197,8 +198,8 @@ export default function UsersPage({ currentUser }) {
     if (!resetTarget) return;
     setResetError('');
 
-    if (resetPassword.length < 6) {
-      setResetError('New password must be at least 6 characters.');
+    if (resetPassword.length < 8) {
+      setResetError('New password must be at least 8 characters.');
       return;
     }
     if (resetPassword !== resetConfirm) {
@@ -470,7 +471,10 @@ export default function UsersPage({ currentUser }) {
             required
             value={userForm.username}
             onChange={(e) =>
-              setUserForm((p) => ({ ...p, username: e.target.value }))
+              setUserForm((p) => ({
+                ...p,
+                username: e.target.value.toLowerCase(),
+              }))
             }
             placeholder="e.g. cashier1"
           />
@@ -481,7 +485,7 @@ export default function UsersPage({ currentUser }) {
                 htmlFor="user-password"
                 className="block text-xs font-semibold text-[var(--pos-muted)] mb-1.5"
               >
-                Password (min 6 characters)<span className="text-[#DC2626] ml-0.5">*</span>
+                Password (min 8 characters)<span className="text-[#DC2626] ml-0.5">*</span>
               </label>
               <div className="relative">
                 <input
@@ -492,7 +496,7 @@ export default function UsersPage({ currentUser }) {
                   onChange={(e) =>
                     setUserForm((p) => ({ ...p, password: e.target.value }))
                   }
-                  placeholder="Minimum 6 characters"
+                  placeholder="Minimum 8 characters"
                   className="w-full h-11 pl-3.5 pr-11 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm text-[var(--pos-text)]"
                 />
                 <button
@@ -571,7 +575,7 @@ export default function UsersPage({ currentUser }) {
               htmlFor="reset-pw"
               className="block text-xs font-semibold text-[var(--pos-muted)] mb-1.5"
             >
-              New Password (min 6 characters)<span className="text-[#DC2626] ml-0.5">*</span>
+              New Password (min 8 characters)<span className="text-[#DC2626] ml-0.5">*</span>
             </label>
             <div className="relative">
               <input
@@ -581,7 +585,7 @@ export default function UsersPage({ currentUser }) {
                 autoFocus
                 value={resetPassword}
                 onChange={(e) => setResetPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
+                placeholder="Minimum 8 characters"
                 className="w-full h-11 pl-3.5 pr-11 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm text-[var(--pos-text)]"
               />
               <button

@@ -171,8 +171,8 @@ function mockLogin(username, password) {
     return Promise.reject(new Error('Mock login disabled'));
   }
 
-  const cleanUsername = String(username || '').trim();
-  const match = mockUsers.find((u) => u.username === cleanUsername);
+  const cleanUsername = String(username || '').trim().toLowerCase();
+  const match = mockUsers.find((u) => u.username.toLowerCase() === cleanUsername);
   const storedPass = match ? mockUserPasswords.get(Number(match.id)) : null;
 
   if (!match || storedPass !== password) {
@@ -916,15 +916,15 @@ function mockUpdateSettings(payload) {
 
 function mockCreateUser(payload) {
   const name = String(payload?.name || '').trim();
-  const username = String(payload?.username || '').trim();
+  const username = String(payload?.username || '').trim().toLowerCase();
   const password = String(payload?.password || '');
   if (!name || !username) {
     return Promise.reject(new Error('Name and username are required'));
   }
-  if (password.length < 6) {
-    return Promise.reject(new Error('Password must be at least 6 characters'));
+  if (password.length < 8) {
+    return Promise.reject(new Error('Password must be at least 8 characters'));
   }
-  if (mockUsers.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
+  if (mockUsers.some((u) => u.username.toLowerCase() === username)) {
     return Promise.reject(new Error('Username already exists'));
   }
   const created = {
@@ -952,10 +952,10 @@ function mockUpdateUser(id, payload) {
   if (!user) return Promise.reject(new Error('User not found'));
 
   if (payload?.username !== undefined) {
-    const cleanUsername = String(payload.username).trim();
+    const cleanUsername = String(payload.username).trim().toLowerCase();
     if (!cleanUsername) return Promise.reject(new Error('Username is required'));
     const dup = mockUsers.some(
-      (u) => Number(u.id) !== Number(id) && u.username.toLowerCase() === cleanUsername.toLowerCase()
+      (u) => Number(u.id) !== Number(id) && u.username.toLowerCase() === cleanUsername
     );
     if (dup) return Promise.reject(new Error('Username already exists'));
     user.username = cleanUsername;
@@ -997,8 +997,8 @@ function mockResetUserPassword(id, newPassword) {
   const user = mockUsers.find((u) => Number(u.id) === Number(id));
   if (!user) return Promise.reject(new Error('User not found'));
   const pw = String(newPassword || '');
-  if (pw.length < 6) {
-    return Promise.reject(new Error('Password must be at least 6 characters'));
+  if (pw.length < 8) {
+    return Promise.reject(new Error('Password must be at least 8 characters'));
   }
   mockUserPasswords.set(Number(user.id), pw);
   return wait({ ok: true });
@@ -1032,8 +1032,8 @@ function mockChangePassword(oldPassword, newPassword) {
   if (current !== oldPassword) {
     return Promise.reject(new Error('Current password is incorrect'));
   }
-  if (!newPassword || String(newPassword).length < 6) {
-    return Promise.reject(new Error('New password must be at least 6 characters'));
+  if (!newPassword || String(newPassword).length < 8) {
+    return Promise.reject(new Error('New password must be at least 8 characters'));
   }
   mockUserPasswords.set(Number(authUser.id), String(newPassword));
   return wait({ ok: true });
@@ -1320,10 +1320,14 @@ export const api = {
       : request('POST', `/users/${id}/reset-password`, { new_password }),
   deleteUser: (id) =>
     USE_MOCK ? mockDeleteUser(id) : request('DELETE', `/users/${id}`),
-  changePassword: (old_password, new_password) =>
-    USE_MOCK
-      ? mockChangePassword(old_password, new_password)
-      : request('POST', '/auth/change-password', { old_password, new_password }),
+  changePassword: async (old_password, new_password) => {
+    if (USE_MOCK) return mockChangePassword(old_password, new_password);
+    const data = await request('POST', '/auth/change-password', { old_password, new_password });
+    if (data?.token) {
+      setAuthSession(data.token, authUser);
+    }
+    return data;
+  },
   testPrinter: (printer) =>
     USE_MOCK
       ? new Promise((resolve) =>
