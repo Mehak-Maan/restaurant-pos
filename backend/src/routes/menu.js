@@ -66,7 +66,7 @@ async function loadCategoryShape(client, categoryId) {
   const { rows: itemRows } = await client.query(
     `SELECT id, category_id, name_en, name_ur, name_print, is_available
      FROM menu_items
-     WHERE category_id = $1
+     WHERE category_id = $1 AND is_archived = FALSE
      ORDER BY sort_order, id`,
     [categoryId]
   );
@@ -136,12 +136,15 @@ router.get('/menu', requireAuth, async (req, res) => {
       query(
         `SELECT id, category_id, name_en, name_ur, name_print, is_available
          FROM menu_items
+         WHERE is_archived = FALSE
          ORDER BY sort_order, id`
       ),
       query(
-        `SELECT id, menu_item_id, variant_name, price, is_available
-         FROM menu_item_variants
-         ORDER BY id`
+        `SELECT v.id, v.menu_item_id, v.variant_name, v.price, v.is_available
+         FROM menu_item_variants v
+         JOIN menu_items mi ON mi.id = v.menu_item_id
+         WHERE mi.is_archived = FALSE
+         ORDER BY v.id`
       ),
       query(
         `SELECT id, name, name_ur, price, is_available
@@ -424,7 +427,7 @@ router.put('/menu-items/:id', requireAuth, requireRole('admin'), async (req, res
       const { rows: existingRows } = await client.query(
         `SELECT id, category_id, name_en, name_ur, name_print, is_available, sort_order
          FROM menu_items
-         WHERE id = $1`,
+         WHERE id = $1 AND is_archived = FALSE`,
         [id]
       );
       if (existingRows.length === 0) {
@@ -490,6 +493,70 @@ router.put('/menu-items/:id', requireAuth, requireRole('admin'), async (req, res
   }
 });
 
+router.delete('/menu-items/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'menu item id');
+
+    const result = await withTransaction(async (client) => {
+      const { rows: existingRows } = await client.query(
+        `SELECT id, name_en, is_archived
+         FROM menu_items
+         WHERE id = $1
+         FOR UPDATE`,
+        [id]
+      );
+      if (existingRows.length === 0 || existingRows[0].is_archived) {
+        throw new HttpError(404, 'Menu item not found');
+      }
+      const existing = existingRows[0];
+
+      const { rows: refRows } = await client.query(
+        `SELECT 1
+         FROM order_items oi
+         JOIN menu_item_variants v ON v.id = oi.variant_id
+         WHERE v.menu_item_id = $1
+         LIMIT 1`,
+        [id]
+      );
+
+      if (refRows.length > 0) {
+        await client.query(
+          `UPDATE menu_items
+           SET is_archived = TRUE, is_available = FALSE
+           WHERE id = $1`,
+          [id]
+        );
+
+        await writeAuditLog(client, {
+          userId: req.user.id,
+          action: 'menu_item.archive',
+          entity: 'menu_items',
+          entityId: id,
+          details: { name_en: existing.name_en },
+        });
+
+        return { ok: true, id, archived: true };
+      }
+
+      await client.query('DELETE FROM menu_items WHERE id = $1', [id]);
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'menu_item.delete',
+        entity: 'menu_items',
+        entityId: id,
+        details: { name_en: existing.name_en },
+      });
+
+      return { ok: true, id, archived: false };
+    });
+
+    return res.json(result);
+  } catch (err) {
+    return handleRouteError(res, err, 'DELETE /menu-items/:id');
+  }
+});
+
 router.patch(
   '/menu-items/:id/availability',
   requireAuth,
@@ -504,7 +571,7 @@ router.patch(
 
       const updated = await withTransaction(async (client) => {
         const { rows: existingRows } = await client.query(
-          'SELECT id, name_en, is_available FROM menu_items WHERE id = $1',
+          'SELECT id, name_en, is_available FROM menu_items WHERE id = $1 AND is_archived = FALSE',
           [id]
         );
         if (existingRows.length === 0) {
@@ -554,7 +621,7 @@ router.post('/menu-items/:id/variants', requireAuth, requireRole('admin'), async
 
     const created = await withTransaction(async (client) => {
       const { rows: itemRows } = await client.query(
-        'SELECT id, name_en FROM menu_items WHERE id = $1',
+        'SELECT id, name_en FROM menu_items WHERE id = $1 AND is_archived = FALSE',
         [itemId]
       );
       if (itemRows.length === 0) {
@@ -614,7 +681,7 @@ router.put('/variants/:id', requireAuth, requireRole('admin'), async (req, res) 
         `SELECT v.id, v.menu_item_id, v.variant_name, v.price, v.is_available, mi.name_en
          FROM menu_item_variants v
          JOIN menu_items mi ON mi.id = v.menu_item_id
-         WHERE v.id = $1`,
+         WHERE v.id = $1 AND mi.is_archived = FALSE`,
         [id]
       );
       if (existingRows.length === 0) {

@@ -142,7 +142,7 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
         if (item.variant_id !== null) {
           const { rows } = await client.query(
             `SELECT v.id, v.variant_name, v.price, v.is_available AS variant_available,
-                    mi.name_en, mi.is_available AS item_available
+                    mi.name_en, mi.is_available AS item_available, mi.is_archived
              FROM menu_item_variants v
              JOIN menu_items mi ON mi.id = v.menu_item_id
              WHERE v.id = $1`,
@@ -153,7 +153,7 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
           if (!variant) {
             throw new HttpError(400, `Variant ${item.variant_id} not found`);
           }
-          if (!variant.item_available || !variant.variant_available) {
+          if (variant.is_archived || !variant.item_available || !variant.variant_available) {
             throw new HttpError(400, `${variant.name_en} (${variant.variant_name}) is unavailable`);
           }
           if (variant.price === null) {
