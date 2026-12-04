@@ -54,13 +54,16 @@ export function buildKitchenTicket(order = {}) {
 
   for (const item of order.items || []) {
     const qty = `${item.qty ?? 1}x`.padEnd(4, ' ');
+    const indent = ' '.repeat(qty.length + 1);
     const displayName = formatSlipItemName(item);
-    const itemLines = wrapText(`${qty} ${displayName}`, SLIP_WIDTH, '');
-    if (itemLines.length > 0) {
-      lines.push(itemLines[0]);
-      for (let i = 1; i < itemLines.length; i++) {
-        lines.push(...wrapText(itemLines[i], SLIP_WIDTH, '     '));
+    const wrappedName = wrapText(displayName, SLIP_WIDTH - indent.length);
+    if (wrappedName.length > 0) {
+      lines.push(`${qty} ${wrappedName[0]}`);
+      for (let i = 1; i < wrappedName.length; i++) {
+        lines.push(`${indent}${wrappedName[i]}`);
       }
+    } else {
+      lines.push(`${qty} Item`);
     }
 
     const dealContents = Array.isArray(item.deal_items)
@@ -69,11 +72,11 @@ export function buildKitchenTicket(order = {}) {
         ? item.items
         : [];
     for (const subItem of dealContents) {
-      lines.push(...wrapText(`- ${subItem}`, SLIP_WIDTH, '     '));
+      lines.push(...wrapText(`- ${subItem}`, SLIP_WIDTH, indent));
     }
 
     if (item.notes) {
-      lines.push(...wrapText(`NOTE: ${item.notes}`, SLIP_WIDTH, '     '));
+      lines.push(...wrapText(`NOTE: ${item.notes}`, SLIP_WIDTH, indent));
     }
   }
 

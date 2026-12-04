@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SLIP_WIDTH } from './format.js';
 import { buildReceipt } from './receipt.js';
 import { buildKitchenTicket } from './kitchenTicket.js';
 
@@ -23,8 +24,8 @@ const settings = fs.existsSync(settingsPath)
 function assertValidSlip(name, lines) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.length > 48) {
-      throw new Error(`${name} line ${i + 1} exceeds 48 chars (${line.length}): ${line}`);
+    if (line.length > SLIP_WIDTH) {
+      throw new Error(`${name} line ${i + 1} exceeds ${SLIP_WIDTH} chars (${line.length}): ${line}`);
     }
     if (/[^\x20-\x7E]/.test(line)) {
       throw new Error(`${name} line ${i + 1} contains non-ASCII characters: ${line}`);

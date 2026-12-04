@@ -1,4 +1,4 @@
-export const SLIP_WIDTH = 48;
+export const SLIP_WIDTH = 42;
 
 /**
  * Strip non-ASCII characters so 80mm thermal printers never print garbled glyphs.
