@@ -284,6 +284,38 @@ router.get('/reports/profit', requireAuth, requireRole('admin'), async (req, res
   }
 });
 
+router.get('/reports/cashier-sales', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const { from, to } = resolveDateRange(req.query.from, req.query.to);
+
+    const { rows } = await query(
+      `SELECT o.created_by AS user_id,
+              u.name AS cashier_name,
+              COUNT(*) FILTER (WHERE o.status <> 'cancelled')::int AS orders,
+              COALESCE(SUM(o.total) FILTER (WHERE o.status <> 'cancelled'), 0) AS sales,
+              COUNT(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled
+       FROM orders o
+       LEFT JOIN users u ON u.id = o.created_by
+       WHERE o.order_date BETWEEN $1::date AND $2::date
+       GROUP BY o.created_by, u.name
+       ORDER BY sales DESC, orders DESC, cashier_name ASC`,
+      [from, to]
+    );
+
+    return res.json(
+      rows.map((r) => ({
+        user_id: r.user_id === null ? null : toNumber(r.user_id),
+        cashier_name: r.cashier_name ?? null,
+        orders: toNumber(r.orders),
+        sales: roundMoney(toNumber(r.sales)),
+        cancelled: toNumber(r.cancelled),
+      }))
+    );
+  } catch (err) {
+    return handleRouteError(res, err, 'GET /reports/cashier-sales');
+  }
+});
+
 router.get('/reports/export', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const type = String(req.query.type || '');
