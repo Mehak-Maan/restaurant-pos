@@ -25,6 +25,15 @@ Node.js + Express + PostgreSQL.
 2. Print jobs: save 2 `print_jobs` rows in the same transaction as the order, then a worker prints them and retries failures.
 3. Everything else in the API table.
 
+## Create the first admin
+Run this once directly on the restaurant PC after loading `schema.sql`, installing `backend` dependencies (`npm install`), and setting `DATABASE_URL` in `backend/.env`:
+
+```
+node backend/scripts/create-user.js "Zeenat" admin StrongPass123 admin
+```
+
+Password must be at least 6 characters and role must be `admin` or `cashier`. Once signed in as the first admin, create a second admin account (and cashier accounts) from the Admin Panel's **Users** page so you have a backup admin.
+
 ## Forgot the admin password
 If the admin password is forgotten or all admin accounts are locked/deactivated, someone trusted with physical access to the restaurant PC can reset it locally using the recovery script:
 
