@@ -31,6 +31,9 @@ export function buildReceipt(order = {}, settings = {}) {
   // Order metadata
   const dateTime = formatOrderDateTime(order);
   lines.push(lrLine(`Order #${order.order_no ?? '-'}`, dateTime));
+  if (order.cashier_name) {
+    lines.push(...wrapText(`Cashier: ${order.cashier_name}`));
+  }
 
   const typeLabel = formatOrderTypeLabel(order.order_type);
   const tableOrGuest =

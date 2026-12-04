@@ -40,6 +40,7 @@ const extraSampleOrder = {
   customer_name: 'Bilal',
   customer_phone: '0300-1234567',
   delivery_address: 'House 12, Street 3, Near 482 Adda',
+  cashier_name: 'Rabia',
   status: 'completed',
   subtotal: 4000.0,
   discount: 100.0,
