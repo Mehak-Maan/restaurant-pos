@@ -208,13 +208,15 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
         throw new HttpError(400, 'discount cannot exceed subtotal');
       }
 
-      // Server-side guard: discounts over 10% of subtotal require a valid admin PIN
+      // Server-side guard: discounts over 10% require an admin user or a valid admin PIN
       let bigDiscountApproved = false;
       if (data.discount * 10 > subtotal) {
-        if (!data.admin_pin) {
-          throw new HttpError(403, 'Admin PIN required for discount over 10%');
+        if (req.user.role !== 'admin') {
+          if (!data.admin_pin) {
+            throw new HttpError(403, 'Discount over 10% needs admin approval');
+          }
+          await verifyAdminPin(req.user.id, data.admin_pin, client);
         }
-        await verifyAdminPin(req.user.id, data.admin_pin, client);
         bigDiscountApproved = true;
       }
 
