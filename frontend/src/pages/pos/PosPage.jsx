@@ -7,6 +7,8 @@ import {
   Clock,
   KeyRound,
   LogOut,
+  Maximize2,
+  Minimize2,
   Moon,
   RotateCcw,
   ShoppingBag,
@@ -21,7 +23,6 @@ import {
 } from 'lucide-react';
 import { api, getLocalDateString } from '../../api';
 import { ChangePasswordModal } from '../../components';
-import AdminPinModal from './components/AdminPinModal.jsx';
 import CartPanel from './components/CartPanel.jsx';
 import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
 import OrderConfirmModal from './components/OrderConfirmModal.jsx';
@@ -75,6 +76,21 @@ export default function PosPage({ user, onLogout }) {
   // Live clock & today's sales total in header
   const [now, setNow] = useState(() => new Date());
   const [todaySales, setTodaySales] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
 
   // Mute toggle remembered in localStorage
   const [isMuted, setIsMuted] = useState(() => {
@@ -89,17 +105,16 @@ export default function PosPage({ user, onLogout }) {
   const [orderType, setOrderType] = useState('dine_in');
   const [tableNo, setTableNo] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerName, setCustomerName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [discountInput, setDiscountInput] = useState('0');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [cashReceived, setCashReceived] = useState('');
   const [validationError, setValidationError] = useState('');
 
-  // Review, Admin PIN & submission state
+  // Review & submission state
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [pinModalOpen, setPinModalOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
-  const [verifiedDiscount, setVerifiedDiscount] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
 
@@ -112,6 +127,9 @@ export default function PosPage({ user, onLogout }) {
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
+
+  // Backend only lets admins cancel orders
+  const isAdmin = api.getAuthUser()?.role === 'admin';
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 15000);
@@ -333,17 +351,16 @@ export default function PosPage({ user, onLogout }) {
     setCart([]);
     setTableNo('');
     setCustomerPhone('');
+    setCustomerName('');
     setDeliveryAddress('');
     setDiscountInput('0');
     setCashReceived('');
-    setVerifiedDiscount(null);
     setValidationError('');
   }, []);
 
   const handleClearCart = useCallback(() => {
     setCart([]);
     setCashReceived('');
-    setVerifiedDiscount(null);
     setValidationError('');
   }, []);
 
@@ -372,6 +389,7 @@ export default function PosPage({ user, onLogout }) {
       orderType,
       tableNo,
       customerPhone,
+      customerName,
       deliveryAddress,
       discountInput,
       paymentMethod,
@@ -387,6 +405,7 @@ export default function PosPage({ user, onLogout }) {
     cart,
     cashReceived,
     customerPhone,
+    customerName,
     deliveryAddress,
     discountInput,
     nextHoldNo,
@@ -416,6 +435,7 @@ export default function PosPage({ user, onLogout }) {
             orderType,
             tableNo,
             customerPhone,
+            customerName,
             deliveryAddress,
             discountInput,
             paymentMethod,
@@ -430,11 +450,11 @@ export default function PosPage({ user, onLogout }) {
       setOrderType(target.orderType);
       setTableNo(target.tableNo);
       setCustomerPhone(target.customerPhone);
+      setCustomerName(target.customerName || '');
       setDeliveryAddress(target.deliveryAddress);
       setDiscountInput(target.discountInput);
       setPaymentMethod(target.paymentMethod);
       setCashReceived(target.cashReceived);
-      setVerifiedDiscount(null);
       setValidationError('');
       showToast('success', `Restored ${target.label}`);
     },
@@ -447,6 +467,7 @@ export default function PosPage({ user, onLogout }) {
       heldOrders,
       nextHoldNo,
       orderType,
+      customerName,
       paymentMethod,
       showToast,
       tableNo,
@@ -646,15 +667,8 @@ export default function PosPage({ user, onLogout }) {
 
   const handleStartOrderReview = useCallback(() => {
     if (!validateBeforeReview()) return;
-
-    const needsAdminPin = subtotal > 0 && discountAmount > subtotal * 0.1;
-    if (needsAdminPin && verifiedDiscount !== discountAmount) {
-      setPinModalOpen(true);
-      return;
-    }
-
     setReviewOpen(true);
-  }, [discountAmount, subtotal, validateBeforeReview, verifiedDiscount]);
+  }, [validateBeforeReview]);
 
   const handleConfirmPlaceOrder = async () => {
     if (!validateBeforeReview()) return;
@@ -664,6 +678,7 @@ export default function PosPage({ user, onLogout }) {
       table_no: orderType === 'dine_in' ? tableNo.trim() : null,
       ...(orderType === 'delivery'
         ? {
+            customer_name: customerName.trim() || null,
             customer_phone: customerPhone.trim(),
             delivery_address: deliveryAddress.trim(),
           }
@@ -716,6 +731,11 @@ export default function PosPage({ user, onLogout }) {
     if (!toast?.undoOrder || undoBusy) return;
     const { id, order_no } = toast.undoOrder;
 
+    if (!isAdmin) {
+      showToast('error', 'Only admin can cancel orders');
+      return;
+    }
+
     try {
       setUndoBusy(true);
       await api.updateOrderStatus(id, 'cancelled');
@@ -734,7 +754,7 @@ export default function PosPage({ user, onLogout }) {
   // Desktop keyboard shortcuts: '/' focuses search, 'Esc' clears search, 'Ctrl+Enter' opens review
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (reviewOpen || pinModalOpen || mobileCartOpen) return;
+      if (reviewOpen || mobileCartOpen || changePasswordOpen) return;
 
       const target = e.target;
       const isTyping =
@@ -773,11 +793,11 @@ export default function PosPage({ user, onLogout }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     activeView,
+    changePasswordOpen,
     handleStartOrderReview,
     isOffline,
     isOrderValid,
     mobileCartOpen,
-    pinModalOpen,
     reviewOpen,
     search,
     submitting,
@@ -848,6 +868,11 @@ export default function PosPage({ user, onLogout }) {
       setCustomerPhone(val);
       setValidationError('');
     },
+    customerName,
+    onCustomerNameChange: (val) => {
+      setCustomerName(val);
+      setValidationError('');
+    },
     deliveryAddress,
     onDeliveryAddressChange: (val) => {
       setDeliveryAddress(val);
@@ -856,7 +881,6 @@ export default function PosPage({ user, onLogout }) {
     discountInput,
     onDiscountInputChange: (val) => {
       setDiscountInput(val);
-      setVerifiedDiscount(null);
       setValidationError('');
     },
     paymentMethod,
@@ -894,7 +918,6 @@ export default function PosPage({ user, onLogout }) {
     (j) => j.status === 'failed'
   );
 
-  const discountPercent = subtotal > 0 ? (discountAmount / subtotal) * 100 : 0;
 
   return (
     <div className="min-h-screen md:h-screen md:overflow-hidden overflow-x-hidden flex flex-col bg-[var(--pos-bg)] text-[var(--pos-text)] transition-colors duration-150">
@@ -987,6 +1010,16 @@ export default function PosPage({ user, onLogout }) {
             {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
           </button>
 
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen terminal mode'}
+            className="hidden sm:flex w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 items-center justify-center transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+          </button>
+
           {user && (
             <div className="flex items-center gap-2 pl-2 border-l border-slate-700">
               <div className="text-right leading-tight">
@@ -1054,7 +1087,7 @@ export default function PosPage({ user, onLogout }) {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {toast.undoOrder && (
+            {toast.undoOrder && isAdmin && (
               <button
                 type="button"
                 disabled={undoBusy}
@@ -1160,6 +1193,7 @@ export default function PosPage({ user, onLogout }) {
             retryingJobId={retryingJobId}
             onReprint={handleReprint}
             onRepeatOrder={handleRepeatOrder}
+            onShowToast={showToast}
             reprintingKey={reprintingKey}
             onRefreshFailedJobs={refreshFailedJobs}
             onOrdersSummaryChange={refreshOrdersAndSales}
@@ -1187,6 +1221,7 @@ export default function PosPage({ user, onLogout }) {
                 <MenuScreen
                   menu={menu}
                   orders={orderHistory}
+                  cart={cart}
                   search={search}
                   onSearchChange={setSearch}
                   searchInputRef={searchInputRef}
@@ -1224,14 +1259,14 @@ export default function PosPage({ user, onLogout }) {
           {/* Phone bottom sheet cart */}
           {mobileCartOpen && (
             <div
-              className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-slate-950/55 backdrop-blur-[2px]"
+              className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-slate-950/55 backdrop-blur-[2px] animate-pos-fade"
               onClick={() => setMobileCartOpen(false)}
               role="dialog"
               aria-modal="true"
               aria-label="Shopping cart"
             >
               <div
-                className="w-full h-[85vh] rounded-t-2xl overflow-hidden shadow-2xl bg-[var(--pos-card)]"
+                className="w-full h-[85vh] rounded-t-2xl overflow-hidden shadow-2xl bg-[var(--pos-card)] animate-pos-sheet"
                 onClick={(e) => e.stopPropagation()}
               >
                 <CartPanel
@@ -1243,18 +1278,6 @@ export default function PosPage({ user, onLogout }) {
           )}
         </>
       )}
-
-      {/* Admin PIN modal for >10% discount */}
-      <AdminPinModal
-        open={pinModalOpen}
-        discountPercent={discountPercent}
-        onClose={() => setPinModalOpen(false)}
-        onVerified={() => {
-          setVerifiedDiscount(discountAmount);
-          setPinModalOpen(false);
-          setReviewOpen(true);
-        }}
-      />
 
       {/* Review before placing modal */}
       <OrderConfirmModal

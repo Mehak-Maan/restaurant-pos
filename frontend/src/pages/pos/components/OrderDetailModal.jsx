@@ -163,6 +163,8 @@ export default function OrderDetailModal({
   const isCompleted = order?.status === 'completed';
   const isPending = order && !isCancelled && !isCompleted;
   const isPaid = order?.payment_status === 'paid';
+  // Backend returns 403 "Only admin can cancel an order" for cashiers
+  const isAdmin = api.getAuthUser()?.role === 'admin';
 
   const printingCashier = order && reprintingKey === `${order.id}:cashier`;
   const printingKitchen = order && reprintingKey === `${order.id}:kitchen`;
@@ -176,14 +178,14 @@ export default function OrderDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-0 sm:p-4 animate-pos-fade"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="order-detail-title"
     >
       <div
-        className="w-full sm:max-w-lg max-h-[90vh] flex flex-col bg-[var(--pos-card)] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[var(--pos-border)] overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[90vh] flex flex-col bg-[var(--pos-card)] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[var(--pos-border)] overflow-hidden animate-pos-sheet"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -453,7 +455,7 @@ export default function OrderDetailModal({
                 )}
 
                 {/* Cancel confirmation bar */}
-                {confirmCancel && (
+                {confirmCancel && isAdmin && (
                   <div className="rounded-2xl border-2 border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-4 space-y-2.5">
                     <p className="text-sm font-bold text-[#DC2626] dark:text-red-300">
                       Cancel Order #{order.order_no}?
@@ -504,7 +506,7 @@ export default function OrderDetailModal({
               </button>
             )}
 
-            {!isCancelled && !confirmCancel && (
+            {isAdmin && !isCancelled && !confirmCancel && (
               <button
                 type="button"
                 disabled={actionLoading}

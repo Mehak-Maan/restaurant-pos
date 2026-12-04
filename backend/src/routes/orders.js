@@ -3,7 +3,6 @@ import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wakePrintWorker } from '../printing/worker.js';
 import { loadFullOrder, loadFullOrders } from '../services/orders.js';
-import { verifyAdminPin } from '../utils/adminPin.js';
 import {
   getSettings,
   handleRouteError,
@@ -38,7 +37,6 @@ function validateOrderRequest(body) {
     customer_phone = null,
     delivery_address = null,
     discount = 0,
-    admin_pin = null,
     notes = null,
     payment_method = null,
     items,
@@ -106,11 +104,6 @@ function validateOrderRequest(body) {
     });
   }
 
-  const cleanAdminPin =
-    admin_pin !== undefined && admin_pin !== null && String(admin_pin).trim() !== ''
-      ? String(admin_pin).trim()
-      : null;
-
   return {
     data: {
       order_type,
@@ -119,7 +112,6 @@ function validateOrderRequest(body) {
       customer_phone: typeof customer_phone === 'string' && customer_phone.trim() ? customer_phone.trim() : null,
       delivery_address: typeof delivery_address === 'string' && delivery_address.trim() ? delivery_address.trim() : null,
       discount: roundMoney(rawDiscount),
-      admin_pin: cleanAdminPin,
       notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
       payment_method: normalizedPaymentMethod,
       items: normalizedItems,
@@ -208,18 +200,6 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
         throw new HttpError(400, 'discount cannot exceed subtotal');
       }
 
-      // Server-side guard: discounts over 10% require an admin user or a valid admin PIN
-      let bigDiscountApproved = false;
-      if (data.discount * 10 > subtotal) {
-        if (req.user.role !== 'admin') {
-          if (!data.admin_pin) {
-            throw new HttpError(403, 'Discount over 10% needs admin approval');
-          }
-          await verifyAdminPin(req.user.id, data.admin_pin, client);
-        }
-        bigDiscountApproved = true;
-      }
-
       const settings = await getSettings(client);
       const taxPercent = toNumber(settings.tax_percent) ?? 0;
       const serviceChargePercent = toNumber(settings.service_charge_percent) ?? 0;
@@ -298,16 +278,6 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
         [orderId]
       );
 
-      if (bigDiscountApproved) {
-        await writeAuditLog(client, {
-          userId: req.user.id,
-          action: 'order.big_discount',
-          entity: 'orders',
-          entityId: orderId,
-          details: { order_no: orderNo, subtotal, discount: data.discount },
-        });
-      }
-
       return loadFullOrder(client, orderId);
     });
 
@@ -318,16 +288,35 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
   }
 });
 
+function parseOptionalDateFilter(value, label) {
+  if (value === undefined || value === '') return null;
+  const str = String(value);
+  if (!isValidDateString(str)) {
+    throw new HttpError(400, `${label} must be a valid YYYY-MM-DD date`);
+  }
+  return str;
+}
+
 router.get('/orders', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
   try {
-    const { date, status, type } = req.query;
+    const {
+      date,
+      from,
+      to,
+      status,
+      type,
+      payment_status,
+      payment_method,
+      cashier_id,
+      limit,
+    } = req.query;
 
-    let filterDate = null;
-    if (date !== undefined && date !== '') {
-      if (!isValidDateString(String(date))) {
-        throw new HttpError(400, 'date must be a valid YYYY-MM-DD date');
-      }
-      filterDate = String(date);
+    const filterDate = parseOptionalDateFilter(date, 'date');
+    const filterFrom = parseOptionalDateFilter(from, 'from');
+    const filterTo = parseOptionalDateFilter(to, 'to');
+
+    if (filterFrom && filterTo && filterFrom > filterTo) {
+      throw new HttpError(400, 'from date cannot be after to date');
     }
 
     let filterStatus = null;
@@ -347,15 +336,89 @@ router.get('/orders', requireAuth, requireRole('admin', 'cashier'), async (req, 
       filterType = String(type);
     }
 
+    let filterPaymentStatus = null;
+    if (payment_status !== undefined && payment_status !== '') {
+      if (!VALID_PAYMENT_STATUSES.includes(String(payment_status))) {
+        throw new HttpError(400, 'payment_status must be paid or unpaid');
+      }
+      filterPaymentStatus = String(payment_status);
+    }
+
+    let filterPaymentMethod = null;
+    let methodRequiresUnpaid = false;
+    if (payment_method !== undefined && payment_method !== '') {
+      const rawMethod = String(payment_method);
+      if (rawMethod === 'unpaid') {
+        methodRequiresUnpaid = true;
+      } else if (VALID_PAYMENT_METHODS.includes(rawMethod)) {
+        filterPaymentMethod = rawMethod;
+      } else {
+        throw new HttpError(400, 'payment_method must be one of: cash, card, online, unpaid');
+      }
+    }
+
+    let filterCashierId = null;
+    if (cashier_id !== undefined && cashier_id !== '') {
+      filterCashierId = parsePositiveInt(cashier_id, 'cashier_id');
+    }
+
+    const defaultLimit = filterFrom || filterTo ? 5000 : 200;
+    let queryLimit = defaultLimit;
+    if (limit !== undefined && limit !== '') {
+      queryLimit = parsePositiveInt(limit, 'limit');
+      if (queryLimit > 5000) {
+        throw new HttpError(400, 'limit cannot exceed 5000');
+      }
+    }
+
+    const conditions = [];
+    const params = [];
+
+    if (filterDate) {
+      params.push(filterDate);
+      conditions.push(`order_date = $${params.length}::date`);
+    }
+    if (filterFrom) {
+      params.push(filterFrom);
+      conditions.push(`order_date >= $${params.length}::date`);
+    }
+    if (filterTo) {
+      params.push(filterTo);
+      conditions.push(`order_date <= $${params.length}::date`);
+    }
+    if (filterStatus) {
+      params.push(filterStatus);
+      conditions.push(`status = $${params.length}`);
+    }
+    if (filterType) {
+      params.push(filterType);
+      conditions.push(`order_type = $${params.length}`);
+    }
+    if (filterPaymentStatus) {
+      params.push(filterPaymentStatus);
+      conditions.push(`payment_status = $${params.length}`);
+    }
+    if (methodRequiresUnpaid) {
+      conditions.push(`payment_status = 'unpaid'`);
+    } else if (filterPaymentMethod) {
+      params.push(filterPaymentMethod);
+      conditions.push(`payment_method = $${params.length}`);
+    }
+    if (filterCashierId !== null) {
+      params.push(filterCashierId);
+      conditions.push(`created_by = $${params.length}`);
+    }
+
+    params.push(queryLimit);
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
     const { rows } = await query(
       `SELECT id
        FROM orders
-       WHERE ($1::date IS NULL OR order_date = $1::date)
-         AND ($2::text IS NULL OR status = $2::text)
-         AND ($3::text IS NULL OR order_type = $3::text)
+       ${whereClause}
        ORDER BY created_at DESC, order_no DESC, id DESC
-       LIMIT 200`,
-      [filterDate, filterStatus, filterType]
+       LIMIT $${params.length}`,
+      params
     );
 
     const orders = await loadFullOrders({ query }, rows.map((r) => r.id));

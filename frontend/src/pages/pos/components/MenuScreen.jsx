@@ -112,7 +112,10 @@ function MenuItemCard({
   categoryEmoji,
   showCategory,
   soldQty,
+  cartQty,
+  qtyByVariantId,
   onTap,
+  onQuickSelectVariant,
 }) {
   const availableVariants = item.variants.filter((v) => v.is_available !== false);
   const isSoldOut = item.is_available === false || availableVariants.length === 0;
@@ -120,13 +123,22 @@ function MenuItemCard({
   const singleVariant = item.variants.length === 1 ? item.variants[0] : null;
 
   return (
-    <button
-      type="button"
-      disabled={isSoldOut}
-      onClick={() => onTap(item)}
+    <div
+      role="button"
+      tabIndex={isSoldOut ? -1 : 0}
+      aria-disabled={isSoldOut}
+      onClick={() => !isSoldOut && onTap(item)}
+      onKeyDown={(e) => {
+        if (!isSoldOut && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onTap(item);
+        }
+      }}
       className={`group relative overflow-hidden min-w-0 flex flex-col justify-between text-left rounded-2xl border p-3.5 sm:p-4 min-h-[148px] transition duration-150 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
         isSoldOut
           ? 'border-[var(--pos-border)] bg-[var(--pos-surface)] text-[var(--pos-muted)] opacity-60 grayscale cursor-not-allowed'
+          : cartQty > 0
+          ? 'border-[#EA580C] bg-[var(--pos-card)] shadow-sm ring-1 ring-[#EA580C]/25 hover:shadow-md active:scale-[0.98] cursor-pointer'
           : 'border-[var(--pos-border)] bg-[var(--pos-card)] shadow-sm hover:shadow-md hover:border-[#EA580C] active:scale-[0.98] cursor-pointer'
       }`}
     >
@@ -143,28 +155,32 @@ function MenuItemCard({
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <span
             aria-hidden="true"
-            className="w-10 h-10 rounded-xl bg-[var(--pos-surface)] group-hover:bg-orange-50 dark:group-hover:bg-orange-950/40 flex items-center justify-center text-xl transition duration-150"
+            className="w-10 h-10 rounded-xl bg-[var(--pos-surface)] group-hover:bg-orange-50 dark:group-hover:bg-orange-950/40 flex items-center justify-center text-xl transition duration-150 shrink-0"
           >
             {categoryEmoji}
           </span>
 
-          {!isSoldOut && soldQty > 0 ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-400">
-              <Flame className="w-3 h-3" />
-              <span>{soldQty} sold</span>
-            </span>
-          ) : !isSoldOut && hasMultipleVariants ? (
-            <span className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-[var(--pos-surface)] text-[var(--pos-muted)] max-w-[65%] truncate">
-              {item.variants.map((v) => v.variant_name).join(' · ')}
-            </span>
-          ) : (
-            !isSoldOut &&
-            singleVariant && (
-              <span className="text-[11px] font-medium text-[var(--pos-muted)]">
-                {singleVariant.variant_name}
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {cartQty > 0 && !isSoldOut && (
+              <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-[#EA580C] text-white shadow-xs">
+                ×{cartQty}
               </span>
-            )
-          )}
+            )}
+            {!isSoldOut && soldQty > 0 ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-400">
+                <Flame className="w-3 h-3" />
+                <span>{soldQty} sold</span>
+              </span>
+            ) : (
+              !isSoldOut &&
+              !hasMultipleVariants &&
+              singleVariant && (
+                <span className="text-[11px] font-medium text-[var(--pos-muted)]">
+                  {singleVariant.variant_name}
+                </span>
+              )
+            )}
+          </div>
         </div>
 
         <h3 className="text-sm sm:text-[15px] font-bold text-[var(--pos-text)] leading-snug break-words">
@@ -188,21 +204,55 @@ function MenuItemCard({
         )}
       </div>
 
-      <div className="w-full mt-3 pt-2.5 border-t border-[var(--pos-border)] flex items-baseline justify-between gap-2">
-        <span className="text-base sm:text-lg font-extrabold text-[#EA580C]">
-          {getPriceDisplay(item.variants)}
-        </span>
-        {hasMultipleVariants && !isSoldOut && (
-          <span className="text-[11px] font-semibold text-[var(--pos-muted)]">
-            {item.variants.length} sizes
+      <div className="w-full mt-3 pt-2.5 border-t border-[var(--pos-border)] space-y-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-base sm:text-lg font-extrabold text-[#EA580C]">
+            {getPriceDisplay(item.variants)}
           </span>
+          {hasMultipleVariants && !isSoldOut && (
+            <span className="md:hidden text-[11px] font-semibold text-[var(--pos-muted)]">
+              {item.variants.length} sizes
+            </span>
+          )}
+        </div>
+
+        {/* 1-tap inline quick-size buttons on tablet/desktop */}
+        {hasMultipleVariants && !isSoldOut && (
+          <div
+            className="hidden md:flex flex-wrap gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {item.variants.map((variant) => {
+              const vAvailable = variant.is_available !== false;
+              const vQty = qtyByVariantId.get(variant.id) || 0;
+              return (
+                <button
+                  key={variant.id}
+                  type="button"
+                  disabled={!vAvailable}
+                  onClick={() => onQuickSelectVariant(item, variant)}
+                  title={`${variant.variant_name} — ${formatPrice(variant.price)}`}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition duration-150 active:scale-95 cursor-pointer ${
+                    !vAvailable
+                      ? 'bg-[var(--pos-surface)] text-[var(--pos-muted)] opacity-50 cursor-not-allowed line-through'
+                      : vQty > 0
+                      ? 'bg-[#EA580C] text-white shadow-xs'
+                      : 'bg-[var(--pos-surface)] hover:bg-orange-100 dark:hover:bg-orange-950/60 text-[var(--pos-text)] hover:text-[#EA580C] border border-[var(--pos-border)]'
+                  }`}
+                >
+                  {variant.variant_name}
+                  {vQty > 0 ? ` (${vQty})` : ''}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
-    </button>
+    </div>
   );
 }
 
-function DealCard({ deal, onTap }) {
+function DealCard({ deal, cartQty, onTap }) {
   const isSoldOut = deal.is_available === false;
 
   return (
@@ -213,6 +263,8 @@ function DealCard({ deal, onTap }) {
       className={`group relative overflow-hidden min-w-0 flex flex-col justify-between text-left rounded-2xl border-2 p-4 min-h-[156px] transition duration-150 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
         isSoldOut
           ? 'border-[var(--pos-border)] bg-[var(--pos-surface)] text-[var(--pos-muted)] opacity-60 grayscale cursor-not-allowed'
+          : cartQty > 0
+          ? 'border-[#EA580C] bg-gradient-to-br from-amber-50 to-yellow-50/90 dark:from-amber-950/40 dark:to-yellow-950/20 shadow-md active:scale-[0.98] cursor-pointer'
           : 'border-amber-300 dark:border-amber-600/70 bg-gradient-to-br from-amber-50 to-yellow-50/90 dark:from-amber-950/40 dark:to-yellow-950/20 shadow-sm hover:shadow-md hover:border-amber-500 active:scale-[0.98] cursor-pointer'
       }`}
     >
@@ -231,11 +283,18 @@ function DealCard({ deal, onTap }) {
             🎁
           </span>
 
-          {!isSoldOut && (
-            <span className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-400 text-slate-950">
-              DEAL
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {cartQty > 0 && !isSoldOut && (
+              <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-[#EA580C] text-white">
+                ×{cartQty}
+              </span>
+            )}
+            {!isSoldOut && (
+              <span className="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-400 text-slate-950">
+                DEAL
+              </span>
+            )}
+          </div>
         </div>
 
         <h3 className="text-base font-bold text-[var(--pos-text)] leading-snug break-words">
@@ -280,6 +339,7 @@ function DealCard({ deal, onTap }) {
 export default function MenuScreen({
   menu,
   orders = [],
+  cart = [],
   search,
   onSearchChange,
   searchInputRef,
@@ -290,6 +350,19 @@ export default function MenuScreen({
     menu.categories.length > 0 ? TAB_POPULAR : TAB_DEALS
   );
   const [pickerItem, setPickerItem] = useState(null);
+
+  const { qtyByVariantId, qtyByDealId } = useMemo(() => {
+    const vMap = new Map();
+    const dMap = new Map();
+    for (const line of cart) {
+      if (line.type === 'deal' && line.deal_id) {
+        dMap.set(line.deal_id, (dMap.get(line.deal_id) || 0) + line.qty);
+      } else if (line.variant_id) {
+        vMap.set(line.variant_id, (vMap.get(line.variant_id) || 0) + line.qty);
+      }
+    }
+    return { qtyByVariantId: vMap, qtyByDealId: dMap };
+  }, [cart]);
 
   const normalizedQuery = search.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
@@ -617,7 +690,7 @@ export default function MenuScreen({
         )}
 
         {/* Item & deal card grid */}
-        <div className="flex-1 overflow-y-auto p-3 pb-24 sm:p-5 md:pb-5 space-y-6">
+        <div className="flex-1 overflow-y-auto pos-scroll p-3 pb-24 sm:p-5 md:pb-5 space-y-6">
           {hasNoResults && (
             <div className="text-center py-12 bg-[var(--pos-card)] rounded-2xl border border-[var(--pos-border)] shadow-sm">
               <p className="text-base font-semibold text-[var(--pos-text)]">
@@ -642,7 +715,12 @@ export default function MenuScreen({
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                 {filteredDeals.map((deal) => (
-                  <DealCard key={deal.id} deal={deal} onTap={onSelectDeal} />
+                  <DealCard
+                    key={deal.id}
+                    deal={deal}
+                    cartQty={qtyByDealId.get(deal.id) || 0}
+                    onTap={onSelectDeal}
+                  />
                 ))}
               </div>
             </section>
@@ -656,23 +734,32 @@ export default function MenuScreen({
                 </h2>
               )}
               <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-                {filteredItems.map((item) => (
-                  <MenuItemCard
-                    key={item.id}
-                    item={item}
-                    categoryName={item._categoryName}
-                    categoryEmoji={item._categoryEmoji}
-                    showCategory={
-                      isSearching || activeTab === TAB_ALL || activeTab === TAB_POPULAR
-                    }
-                    soldQty={
-                      activeTab === TAB_POPULAR && !isSearching
-                        ? soldQtyByItemId.get(item.id) || 0
-                        : 0
-                    }
-                    onTap={handleItemTap}
-                  />
-                ))}
+                {filteredItems.map((item) => {
+                  const totalItemQty = item.variants.reduce(
+                    (sum, v) => sum + (qtyByVariantId.get(v.id) || 0),
+                    0
+                  );
+                  return (
+                    <MenuItemCard
+                      key={item.id}
+                      item={item}
+                      categoryName={item._categoryName}
+                      categoryEmoji={item._categoryEmoji}
+                      showCategory={
+                        isSearching || activeTab === TAB_ALL || activeTab === TAB_POPULAR
+                      }
+                      soldQty={
+                        activeTab === TAB_POPULAR && !isSearching
+                          ? soldQtyByItemId.get(item.id) || 0
+                          : 0
+                      }
+                      cartQty={totalItemQty}
+                      qtyByVariantId={qtyByVariantId}
+                      onTap={handleItemTap}
+                      onQuickSelectVariant={onSelectVariant}
+                    />
+                  );
+                })}
               </div>
             </section>
           )}

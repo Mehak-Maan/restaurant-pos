@@ -1,8 +1,8 @@
+import { useState } from 'react';
 import {
   Banknote,
   Bike,
   CreditCard,
-  Lock,
   Minus,
   PauseCircle,
   Plus,
@@ -29,6 +29,8 @@ const PAYMENT_METHODS = [
 ];
 
 const QUICK_CASH_AMOUNTS = [500, 1000, 2000, 5000];
+const QUICK_TABLES = ['1', '2', '3', '4', '5', '6', '7', '8'];
+const QUICK_NOTES = ['No onion', 'Extra spicy', 'Less oil', 'Raita sep.'];
 
 export default function CartPanel({
   items,
@@ -41,6 +43,8 @@ export default function CartPanel({
   onTableNoChange,
   customerPhone,
   onCustomerPhoneChange,
+  customerName,
+  onCustomerNameChange,
   deliveryAddress,
   onDeliveryAddressChange,
   discountInput,
@@ -65,8 +69,18 @@ export default function CartPanel({
   onClear,
   onCloseMobile,
 }) {
+  const [focusedNoteKey, setFocusedNoteKey] = useState(null);
   const totalQty = items.reduce((sum, item) => sum + item.qty, 0);
-  const requiresAdminPin = subtotal > 0 && discountAmount > subtotal * 0.1;
+
+  const appendQuickNote = (line, noteText) => {
+    const existing = line.notes.trim();
+    if (!existing) {
+      onUpdateNotes(line.key, noteText);
+      return;
+    }
+    if (existing.toLowerCase().includes(noteText.toLowerCase())) return;
+    onUpdateNotes(line.key, `${existing}, ${noteText}`);
+  };
 
   const parsedCash = Number(cashReceived);
   const hasCashInput = cashReceived !== '' && Number.isFinite(parsedCash) && parsedCash >= 0;
@@ -243,19 +257,40 @@ export default function CartPanel({
                   </span>
                 </div>
 
-                {/* Per-item notes with icon */}
-                <div className="relative">
-                  <StickyNote
-                    aria-hidden="true"
-                    className="w-4 h-4 text-[var(--pos-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  />
-                  <input
-                    type="text"
-                    value={line.notes}
-                    onChange={(e) => onUpdateNotes(line.key, e.target.value)}
-                    placeholder="Add note (e.g. no onion)"
-                    className="w-full h-11 pl-9 pr-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
-                  />
+                {/* Per-item notes with icon & 1-tap preset chips */}
+                <div className="space-y-1.5">
+                  <div className="relative">
+                    <StickyNote
+                      aria-hidden="true"
+                      className="w-4 h-4 text-[var(--pos-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    />
+                    <input
+                      type="text"
+                      value={line.notes}
+                      onFocus={() => setFocusedNoteKey(line.key)}
+                      onBlur={() =>
+                        setFocusedNoteKey((prev) => (prev === line.key ? null : prev))
+                      }
+                      onChange={(e) => onUpdateNotes(line.key, e.target.value)}
+                      placeholder="Add note (e.g. no onion)"
+                      className="w-full h-11 pl-9 pr-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
+                    />
+                  </div>
+                  {focusedNoteKey === line.key && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_NOTES.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => appendQuickNote(line, preset)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[var(--pos-surface)] border border-[var(--pos-border)] hover:border-[#EA580C] text-[11px] font-semibold text-[var(--pos-text)] cursor-pointer transition duration-150"
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -295,29 +330,65 @@ export default function CartPanel({
             </div>
           </div>
 
-          {/* Table number (dine_in only) */}
+          {/* Table number (dine_in only) with quick table pills */}
           {orderType === 'dine_in' && (
-            <div>
+            <div className="space-y-2">
               <label
                 htmlFor="pos-table-no"
-                className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+                className="block text-xs font-semibold text-[var(--pos-muted)]"
               >
                 Table Number <span className="text-[#DC2626]">*</span>
               </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {QUICK_TABLES.map((t) => {
+                  const active = tableNo.trim() === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => onTableNoChange(t)}
+                      className={`h-11 rounded-xl text-xs font-bold transition duration-150 active:scale-[0.98] cursor-pointer ${
+                        active
+                          ? 'bg-[#EA580C] text-white shadow-xs'
+                          : 'bg-[var(--pos-surface)] border border-[var(--pos-border)] text-[var(--pos-text)] hover:border-[#EA580C]'
+                      }`}
+                    >
+                      T{t}
+                    </button>
+                  );
+                })}
+              </div>
               <input
                 id="pos-table-no"
                 type="text"
                 value={tableNo}
                 onChange={(e) => onTableNoChange(e.target.value)}
-                placeholder="e.g. 5"
+                placeholder="Or type table / hall (e.g. 12)"
                 className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
               />
             </div>
           )}
 
-          {/* Customer phone & address (delivery only) */}
+          {/* Customer name, phone & address (delivery only) */}
           {orderType === 'delivery' && (
             <div className="space-y-2.5">
+              <div>
+                <label
+                  htmlFor="pos-customer-name"
+                  className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+                >
+                  Customer Name
+                </label>
+                <input
+                  id="pos-customer-name"
+                  type="text"
+                  value={customerName || ''}
+                  onChange={(e) => onCustomerNameChange(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
+                />
+              </div>
+
               <div>
                 <label
                   htmlFor="pos-customer-phone"
@@ -354,11 +425,11 @@ export default function CartPanel({
             </div>
           )}
 
-          {/* Discount */}
-          <div>
+          {/* Discount with quick % / Rs pills */}
+          <div className="space-y-2">
             <label
               htmlFor="pos-discount"
-              className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+              className="block text-xs font-semibold text-[var(--pos-muted)]"
             >
               Discount (Rs)
             </label>
@@ -372,12 +443,32 @@ export default function CartPanel({
               placeholder="0"
               className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base font-semibold text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
             />
-            {requiresAdminPin && (
-              <p className="mt-1 text-[11px] font-semibold text-[#D97706] flex items-center gap-1">
-                <Lock className="w-3 h-3 shrink-0" />
-                <span>Discount above 10% requires Admin PIN</span>
-              </p>
-            )}
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: '5%', amount: Math.round(subtotal * 0.05) },
+                { label: '10%', amount: Math.round(subtotal * 0.1) },
+                { label: 'Rs 100', amount: 100 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={subtotal <= 0}
+                  onClick={() => onDiscountInputChange(String(preset.amount))}
+                  className="h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] hover:border-[#EA580C] disabled:opacity-45 text-xs font-bold text-[var(--pos-text)] cursor-pointer transition duration-150 active:scale-[0.98]"
+                >
+                  {preset.label}
+                </button>
+              ))}
+              {discountAmount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onDiscountInputChange('0')}
+                  className="h-11 px-3 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs font-bold text-[#DC2626] dark:text-red-300 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Payment method segmented */}

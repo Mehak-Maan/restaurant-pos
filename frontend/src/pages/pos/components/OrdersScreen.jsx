@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bike,
+  CheckCircle2,
   ChefHat,
   ChevronRight,
+  Clock,
   Printer,
   RefreshCw,
   Repeat,
@@ -23,6 +25,18 @@ function formatTime(createdAt) {
   const d = new Date(createdAt);
   if (Number.isNaN(d.getTime())) return 'Today';
   return d.toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' });
+}
+
+function getElapsedInfo(createdAt, nowMs) {
+  if (!createdAt) return null;
+  const ts = Date.parse(createdAt);
+  if (Number.isNaN(ts)) return null;
+  const mins = Math.max(0, Math.floor((nowMs - ts) / 60000));
+  return {
+    mins,
+    label: mins < 1 ? 'Just now' : `${mins}m ago`,
+    isLate: mins >= 15,
+  };
 }
 
 function formatOrderType(type) {
@@ -81,6 +95,7 @@ export default function OrdersScreen({
   retryingJobId,
   onReprint,
   onRepeatOrder,
+  onShowToast,
   reprintingKey,
   onRefreshFailedJobs,
   onOrdersSummaryChange,
@@ -92,7 +107,14 @@ export default function OrdersScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [completingId, setCompletingId] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [mockFailMode, setMockFailMode] = useState(() => api.getMockPrintFailMode());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const today = getLocalDateString();
 
@@ -151,6 +173,23 @@ export default function OrdersScreen({
   const handleMockFailModeChange = (mode) => {
     api.setMockPrintFailMode(mode);
     setMockFailMode(mode);
+  };
+
+  const handleQuickComplete = async (order) => {
+    try {
+      setCompletingId(order.id);
+      await api.updateOrderStatus(order.id, 'completed');
+      handleOrderUpdated();
+      if (onShowToast) {
+        onShowToast('success', `Order #${order.order_no} marked completed`);
+      }
+    } catch (err) {
+      if (onShowToast) {
+        onShowToast('error', err.message || 'Failed to complete order');
+      }
+    } finally {
+      setCompletingId(null);
+    }
   };
 
   return (
@@ -382,12 +421,15 @@ export default function OrdersScreen({
               {orders.map((order) => {
                 const statusBadge = getStatusBadge(order.status);
                 const isCancelled = order.status === 'cancelled';
+                const isPending = order.status !== 'completed' && !isCancelled;
+                const elapsed = isPending ? getElapsedInfo(order.created_at, nowMs) : null;
                 const itemCount = order.items
                   ? order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0)
                   : Number(order.item_count || 0);
 
                 const printingCashier = reprintingKey === `${order.id}:cashier`;
                 const printingKitchen = reprintingKey === `${order.id}:kitchen`;
+                const isCompleting = completingId === order.id;
 
                 return (
                   <div
@@ -418,6 +460,18 @@ export default function OrdersScreen({
                           >
                             {statusBadge.label}
                           </span>
+                          {elapsed && (
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                                elapsed.isLate
+                                  ? 'bg-red-100 text-[#DC2626] border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800'
+                                  : 'bg-amber-50 text-[#D97706] border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                              }`}
+                            >
+                              <Clock className="w-3 h-3" />
+                              <span>{elapsed.label}</span>
+                            </span>
+                          )}
                           <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--pos-surface)] text-[var(--pos-text)]">
                             {formatOrderType(order.order_type)}
                           </span>
@@ -490,6 +544,17 @@ export default function OrdersScreen({
                         >
                           <Repeat className="w-4 h-4 text-[#EA580C] shrink-0" />
                           <span>Repeat Order</span>
+                        </button>
+                      )}
+                      {isPending && (
+                        <button
+                          type="button"
+                          disabled={isCompleting}
+                          onClick={() => handleQuickComplete(order)}
+                          className="h-11 px-4 rounded-xl bg-[#16A34A] hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16A34A]"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>{isCompleting ? 'Completing...' : 'Complete'}</span>
                         </button>
                       )}
                     </div>
