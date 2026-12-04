@@ -1,14 +1,557 @@
 import { Router } from 'express';
+import { query, withTransaction } from '../db.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import { wakePrintWorker } from '../printing/worker.js';
+import { loadFullOrder, loadFullOrders } from '../services/orders.js';
+import { verifyAdminPin } from '../utils/adminPin.js';
+import {
+  getSettings,
+  handleRouteError,
+  HttpError,
+  isValidDateString,
+  parsePositiveInt,
+  roundMoney,
+  toNumber,
+  writeAuditLog,
+} from '../utils/helpers.js';
 
 const router = Router();
 
-// TODO (Mehak): implement. Paths and roles are in the plan doc (API table).
+const VALID_ORDER_TYPES = ['dine_in', 'takeaway', 'delivery'];
+const VALID_ORDER_STATUSES = ['placed', 'completed', 'cancelled'];
+const VALID_PAYMENT_METHODS = ['cash', 'card', 'online'];
+const VALID_PAYMENT_STATUSES = ['paid', 'unpaid'];
 
-router.post('/orders', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
-router.get('/orders', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
-router.get('/orders/:id', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
-router.patch('/orders/:id/status', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
-router.patch('/orders/:id/payment', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
-router.post('/orders/:id/reprint', (req, res) => res.status(501).json({ error: 'Not implemented yet' }));
+function normalizeStatusInput(status) {
+  return status === 'pending' ? 'placed' : status;
+}
+
+function validateOrderRequest(body) {
+  if (!body || typeof body !== 'object') {
+    return { error: 'Request body must be a JSON object' };
+  }
+
+  const {
+    order_type,
+    table_no = null,
+    customer_name = null,
+    customer_phone = null,
+    delivery_address = null,
+    discount = 0,
+    admin_pin = null,
+    notes = null,
+    payment_method = null,
+    items,
+  } = body;
+
+  if (!VALID_ORDER_TYPES.includes(order_type)) {
+    return { error: 'order_type must be one of: dine_in, takeaway, delivery' };
+  }
+
+  if (order_type === 'delivery') {
+    if (typeof customer_phone !== 'string' || !customer_phone.trim()) {
+      return { error: 'Delivery orders require customer_phone' };
+    }
+    if (typeof delivery_address !== 'string' || !delivery_address.trim()) {
+      return { error: 'Delivery orders require delivery_address' };
+    }
+  }
+
+  const normalizedPaymentMethod =
+    payment_method === undefined || payment_method === '' ? null : payment_method;
+  if (normalizedPaymentMethod !== null && !VALID_PAYMENT_METHODS.includes(normalizedPaymentMethod)) {
+    return { error: 'payment_method must be one of: cash, card, online, or null' };
+  }
+
+  if (typeof discount === 'boolean') {
+    return { error: 'discount must be a non-negative number' };
+  }
+  const rawDiscount = discount === undefined || discount === null || discount === '' ? 0 : Number(discount);
+  if (!Number.isFinite(rawDiscount) || rawDiscount < 0) {
+    return { error: 'discount must be a non-negative number' };
+  }
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return { error: 'items must be a non-empty array' };
+  }
+
+  const normalizedItems = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (!item || typeof item !== 'object') {
+      return { error: `items[${i}] must be an object` };
+    }
+
+    const hasVariant = item.variant_id !== undefined && item.variant_id !== null;
+    const hasDeal = item.deal_id !== undefined && item.deal_id !== null;
+    if (hasVariant === hasDeal) {
+      return { error: `items[${i}] must have exactly one of variant_id or deal_id` };
+    }
+
+    if (hasVariant && (!Number.isInteger(item.variant_id) || item.variant_id <= 0)) {
+      return { error: `items[${i}].variant_id must be a positive integer` };
+    }
+    if (hasDeal && (!Number.isInteger(item.deal_id) || item.deal_id <= 0)) {
+      return { error: `items[${i}].deal_id must be a positive integer` };
+    }
+    if (!Number.isInteger(item.qty) || item.qty <= 0) {
+      return { error: `items[${i}].qty must be a positive integer` };
+    }
+
+    normalizedItems.push({
+      variant_id: hasVariant ? item.variant_id : null,
+      deal_id: hasDeal ? item.deal_id : null,
+      qty: item.qty,
+      notes: typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim() : null,
+    });
+  }
+
+  const cleanAdminPin =
+    admin_pin !== undefined && admin_pin !== null && String(admin_pin).trim() !== ''
+      ? String(admin_pin).trim()
+      : null;
+
+  return {
+    data: {
+      order_type,
+      table_no: typeof table_no === 'string' && table_no.trim() ? table_no.trim() : null,
+      customer_name: typeof customer_name === 'string' && customer_name.trim() ? customer_name.trim() : null,
+      customer_phone: typeof customer_phone === 'string' && customer_phone.trim() ? customer_phone.trim() : null,
+      delivery_address: typeof delivery_address === 'string' && delivery_address.trim() ? delivery_address.trim() : null,
+      discount: roundMoney(rawDiscount),
+      admin_pin: cleanAdminPin,
+      notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+      payment_method: normalizedPaymentMethod,
+      items: normalizedItems,
+    },
+  };
+}
+
+router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
+  const { error, data } = validateOrderRequest(req.body);
+  if (error) {
+    return res.status(400).json({ error });
+  }
+
+  try {
+    const createdOrder = await withTransaction(async (client) => {
+      // Resolve every item from DB so prices and availability are never trusted from the client
+      const resolvedItems = [];
+
+      for (const item of data.items) {
+        if (item.variant_id !== null) {
+          const { rows } = await client.query(
+            `SELECT v.id, v.variant_name, v.price, v.is_available AS variant_available,
+                    mi.name_en, mi.is_available AS item_available, mi.is_archived
+             FROM menu_item_variants v
+             JOIN menu_items mi ON mi.id = v.menu_item_id
+             WHERE v.id = $1`,
+            [item.variant_id]
+          );
+
+          const variant = rows[0];
+          if (!variant) {
+            throw new HttpError(400, `Variant ${item.variant_id} not found`);
+          }
+          if (variant.is_archived || !variant.item_available || !variant.variant_available) {
+            throw new HttpError(400, `${variant.name_en} (${variant.variant_name}) is unavailable`);
+          }
+          if (variant.price === null) {
+            throw new HttpError(400, `${variant.name_en} (${variant.variant_name}) has no price set`);
+          }
+
+          resolvedItems.push({
+            variant_id: variant.id,
+            deal_id: null,
+            item_name: variant.name_en,
+            variant_name: variant.variant_name,
+            qty: item.qty,
+            unit_price: toNumber(variant.price),
+            notes: item.notes,
+          });
+        } else {
+          const { rows } = await client.query(
+            `SELECT id, name, price, is_available
+             FROM deals
+             WHERE id = $1`,
+            [item.deal_id]
+          );
+
+          const deal = rows[0];
+          if (!deal) {
+            throw new HttpError(400, `Deal ${item.deal_id} not found`);
+          }
+          if (!deal.is_available) {
+            throw new HttpError(400, `${deal.name} is unavailable`);
+          }
+          if (deal.price === null) {
+            throw new HttpError(400, `${deal.name} has no price set`);
+          }
+
+          resolvedItems.push({
+            variant_id: null,
+            deal_id: deal.id,
+            item_name: deal.name,
+            variant_name: null,
+            qty: item.qty,
+            unit_price: toNumber(deal.price),
+            notes: item.notes,
+          });
+        }
+      }
+
+      const subtotal = roundMoney(
+        resolvedItems.reduce((sum, item) => sum + item.qty * item.unit_price, 0)
+      );
+
+      if (data.discount > subtotal) {
+        throw new HttpError(400, 'discount cannot exceed subtotal');
+      }
+
+      // Server-side guard: discounts over 10% require an admin user or a valid admin PIN
+      let bigDiscountApproved = false;
+      if (data.discount * 10 > subtotal) {
+        if (req.user.role !== 'admin') {
+          if (!data.admin_pin) {
+            throw new HttpError(403, 'Discount over 10% needs admin approval');
+          }
+          await verifyAdminPin(req.user.id, data.admin_pin, client);
+        }
+        bigDiscountApproved = true;
+      }
+
+      const settings = await getSettings(client);
+      const taxPercent = toNumber(settings.tax_percent) ?? 0;
+      const serviceChargePercent = toNumber(settings.service_charge_percent) ?? 0;
+      const deliveryChargeRate = toNumber(settings.delivery_charge) ?? 0;
+
+      const taxable = roundMoney(subtotal - data.discount);
+      const taxAmount = roundMoney((taxable * taxPercent) / 100);
+      const serviceCharge = roundMoney((taxable * serviceChargePercent) / 100);
+      const deliveryCharge = data.order_type === 'delivery' ? roundMoney(deliveryChargeRate) : 0;
+      const total = roundMoney(taxable + taxAmount + serviceCharge + deliveryCharge);
+
+      const { rows: counterRows } = await client.query(
+        'SELECT next_order_no(CURRENT_DATE) AS order_no'
+      );
+      const orderNo = counterRows[0].order_no;
+      const paymentStatus = data.payment_method ? 'paid' : 'unpaid';
+
+      const { rows: orderRows } = await client.query(
+        `INSERT INTO orders (
+           order_date, order_no, order_type, table_no, customer_name, customer_phone,
+           delivery_address, subtotal, discount, tax_percent, tax_amount, service_charge,
+           delivery_charge, total, payment_method, payment_status, notes, created_by
+         )
+         VALUES (
+           CURRENT_DATE, $1, $2, $3, $4, $5,
+           $6, $7, $8, $9, $10, $11,
+           $12, $13, $14, $15, $16, $17
+         )
+         RETURNING id`,
+        [
+          orderNo,
+          data.order_type,
+          data.table_no,
+          data.customer_name,
+          data.customer_phone,
+          data.delivery_address,
+          subtotal,
+          data.discount,
+          taxPercent,
+          taxAmount,
+          serviceCharge,
+          deliveryCharge,
+          total,
+          data.payment_method,
+          paymentStatus,
+          data.notes,
+          req.user.id,
+        ]
+      );
+
+      const orderId = orderRows[0].id;
+
+      for (const item of resolvedItems) {
+        await client.query(
+          `INSERT INTO order_items (
+             order_id, variant_id, deal_id, item_name, variant_name, qty, unit_price, notes
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            orderId,
+            item.variant_id,
+            item.deal_id,
+            item.item_name,
+            item.variant_name,
+            item.qty,
+            item.unit_price,
+            item.notes,
+          ]
+        );
+      }
+
+      // Enqueue both slips in the same transaction so orders never exist without print jobs
+      await client.query(
+        `INSERT INTO print_jobs (order_id, printer, status)
+         VALUES ($1, 'cashier', 'pending'), ($1, 'kitchen', 'pending')`,
+        [orderId]
+      );
+
+      if (bigDiscountApproved) {
+        await writeAuditLog(client, {
+          userId: req.user.id,
+          action: 'order.big_discount',
+          entity: 'orders',
+          entityId: orderId,
+          details: { order_no: orderNo, subtotal, discount: data.discount },
+        });
+      }
+
+      return loadFullOrder(client, orderId);
+    });
+
+    wakePrintWorker();
+    return res.status(201).json(createdOrder);
+  } catch (err) {
+    return handleRouteError(res, err, 'POST /orders');
+  }
+});
+
+router.get('/orders', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
+  try {
+    const { date, status, type } = req.query;
+
+    let filterDate = null;
+    if (date !== undefined && date !== '') {
+      if (!isValidDateString(String(date))) {
+        throw new HttpError(400, 'date must be a valid YYYY-MM-DD date');
+      }
+      filterDate = String(date);
+    }
+
+    let filterStatus = null;
+    if (status !== undefined && status !== '') {
+      const normalized = normalizeStatusInput(String(status));
+      if (!VALID_ORDER_STATUSES.includes(normalized)) {
+        throw new HttpError(400, 'status must be one of: placed, pending, completed, cancelled');
+      }
+      filterStatus = normalized;
+    }
+
+    let filterType = null;
+    if (type !== undefined && type !== '') {
+      if (!VALID_ORDER_TYPES.includes(String(type))) {
+        throw new HttpError(400, 'type must be one of: dine_in, takeaway, delivery');
+      }
+      filterType = String(type);
+    }
+
+    const { rows } = await query(
+      `SELECT id
+       FROM orders
+       WHERE ($1::date IS NULL OR order_date = $1::date)
+         AND ($2::text IS NULL OR status = $2::text)
+         AND ($3::text IS NULL OR order_type = $3::text)
+       ORDER BY created_at DESC, order_no DESC, id DESC
+       LIMIT 200`,
+      [filterDate, filterStatus, filterType]
+    );
+
+    const orders = await loadFullOrders({ query }, rows.map((r) => r.id));
+    return res.json(orders);
+  } catch (err) {
+    return handleRouteError(res, err, 'GET /orders');
+  }
+});
+
+router.get('/orders/:id', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'order id');
+    const order = await loadFullOrder({ query }, id);
+    if (!order) {
+      throw new HttpError(404, 'Order not found');
+    }
+    return res.json(order);
+  } catch (err) {
+    return handleRouteError(res, err, 'GET /orders/:id');
+  }
+});
+
+router.patch('/orders/:id/status', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'order id');
+    const rawStatus = req.body?.status;
+    const nextStatus = normalizeStatusInput(rawStatus);
+
+    if (!VALID_ORDER_STATUSES.includes(nextStatus)) {
+      throw new HttpError(400, 'status must be one of: placed, pending, completed, cancelled');
+    }
+
+    if (nextStatus === 'cancelled' && req.user.role !== 'admin') {
+      throw new HttpError(403, 'Only admin can cancel an order');
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        'SELECT id, status FROM orders WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (rows.length === 0) {
+        throw new HttpError(404, 'Order not found');
+      }
+      const existing = rows[0];
+
+      if (existing.status === 'cancelled') {
+        throw new HttpError(400, 'Cancelled order cannot be changed');
+      }
+
+      await client.query('UPDATE orders SET status = $1 WHERE id = $2', [nextStatus, id]);
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'order.status',
+        entity: 'orders',
+        entityId: id,
+        details: { from: existing.status, to: nextStatus },
+      });
+
+      return loadFullOrder(client, id);
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return handleRouteError(res, err, 'PATCH /orders/:id/status');
+  }
+});
+
+router.patch('/orders/:id/payment', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'order id');
+    const { payment_method, payment_status } = req.body || {};
+
+    if (payment_method === undefined && payment_status === undefined) {
+      throw new HttpError(400, 'payment_method or payment_status is required');
+    }
+
+    let nextMethodInput;
+    if (payment_method !== undefined) {
+      nextMethodInput = payment_method === '' ? null : payment_method;
+      if (nextMethodInput !== null && !VALID_PAYMENT_METHODS.includes(nextMethodInput)) {
+        throw new HttpError(400, 'payment_method must be one of: cash, card, online, or null');
+      }
+    }
+
+    if (payment_status !== undefined && !VALID_PAYMENT_STATUSES.includes(payment_status)) {
+      throw new HttpError(400, 'payment_status must be paid or unpaid');
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        'SELECT id, status, payment_method, payment_status FROM orders WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (rows.length === 0) {
+        throw new HttpError(404, 'Order not found');
+      }
+      const existing = rows[0];
+
+      if (existing.status === 'cancelled') {
+        throw new HttpError(400, 'Cannot change payment of a cancelled order');
+      }
+
+      const nextMethod = payment_method !== undefined ? nextMethodInput : existing.payment_method;
+      const nextStatus = payment_status !== undefined ? payment_status : existing.payment_status;
+
+      if (nextStatus === 'paid' && !nextMethod) {
+        throw new HttpError(400, 'payment_method is required when payment_status is paid');
+      }
+
+      await client.query(
+        'UPDATE orders SET payment_method = $1, payment_status = $2 WHERE id = $3',
+        [nextMethod, nextStatus, id]
+      );
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'order.payment',
+        entity: 'orders',
+        entityId: id,
+        details: {
+          old: { payment_method: existing.payment_method, payment_status: existing.payment_status },
+          new: { payment_method: nextMethod, payment_status: nextStatus },
+        },
+      });
+
+      return loadFullOrder(client, id);
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    return handleRouteError(res, err, 'PATCH /orders/:id/payment');
+  }
+});
+
+router.post('/orders/:id/reprint', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
+  try {
+    const orderId = parsePositiveInt(req.params.id, 'order id');
+    const { printer } = req.body || {};
+    const hasPrinter = printer !== undefined && printer !== null && printer !== '';
+    if (hasPrinter && !['cashier', 'kitchen'].includes(printer)) {
+      throw new HttpError(400, 'printer must be cashier or kitchen');
+    }
+
+    const printers = hasPrinter ? [printer] : ['cashier', 'kitchen'];
+
+    const result = await withTransaction(async (client) => {
+      const { rows: orderRows } = await client.query(
+        'SELECT id, order_no FROM orders WHERE id = $1',
+        [orderId]
+      );
+      if (orderRows.length === 0) {
+        throw new HttpError(404, 'Order not found');
+      }
+
+      const { rows: jobs } = await client.query(
+        `INSERT INTO print_jobs (order_id, printer, is_reprint, status)
+         SELECT $1, p, TRUE, 'pending'
+         FROM unnest($2::text[]) AS p
+         RETURNING *`,
+        [orderId, printers]
+      );
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'order.reprint',
+        entity: 'orders',
+        entityId: orderId,
+        details: { printers, order_no: orderRows[0].order_no },
+      });
+
+      if (hasPrinter) {
+        const job = jobs[0];
+        return {
+          id: job.id,
+          order_id: job.order_id,
+          order_no: orderRows[0].order_no,
+          printer: job.printer,
+          is_reprint: job.is_reprint,
+          status: job.status,
+          retries: job.retries,
+          last_error: job.last_error,
+          created_at: job.created_at,
+          printed_at: job.printed_at,
+        };
+      }
+
+      return { ok: true, order_id: orderId, jobs };
+    });
+
+    wakePrintWorker();
+    return res.status(201).json(result);
+  } catch (err) {
+    return handleRouteError(res, err, 'POST /orders/:id/reprint');
+  }
+});
 
 export default router;
