@@ -3,6 +3,7 @@ import {
   BarChart3,
   Clock,
   ExternalLink,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { api } from '../../api';
+import { ChangePasswordModal } from '../../components';
 import { useTheme } from '../pos/useTheme.js';
 
 const NAV_ITEMS = [
@@ -42,6 +44,7 @@ function formatClock(date) {
 export default function AdminLayout({ user, onLogout }) {
   const { isDark, toggleTheme } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -141,6 +144,16 @@ export default function AdminLayout({ user, onLogout }) {
                   {user.role}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setChangePasswordOpen(true)}
+                title="Change my password"
+                aria-label="Change my password"
+                className="h-11 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition duration-150 cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">Password</span>
+              </button>
               {onLogout && (
                 <button
                   type="button"
@@ -218,6 +231,11 @@ export default function AdminLayout({ user, onLogout }) {
           </div>
         </main>
       </div>
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
     </div>
   );
 }

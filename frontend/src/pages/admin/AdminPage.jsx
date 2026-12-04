@@ -19,7 +19,7 @@ export default function AdminPage({ user, onLogout }) {
         <Route path="sales" element={<SalesHistoryPage />} />
         <Route path="reports" element={<MonthlyReportPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="users" element={<UsersPage />} />
+        <Route path="users" element={<UsersPage currentUser={user} />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
     </Routes>
