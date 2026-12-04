@@ -27,7 +27,8 @@ router.post('/users', requireAuth, requireRole('admin'), async (req, res) => {
     if (typeof name !== 'string' || !name.trim()) {
       throw new HttpError(400, 'name is required');
     }
-    if (typeof username !== 'string' || !username.trim()) {
+    const cleanUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
+    if (!cleanUsername) {
       throw new HttpError(400, 'username is required');
     }
     if (typeof password !== 'string' || password.length < 6) {
@@ -40,11 +41,19 @@ router.post('/users', requireAuth, requireRole('admin'), async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 10);
 
     const created = await withTransaction(async (client) => {
+      const { rows: dupRows } = await client.query(
+        'SELECT id FROM users WHERE lower(username) = $1 LIMIT 1',
+        [cleanUsername]
+      );
+      if (dupRows.length > 0) {
+        throw new HttpError(409, 'Username already exists');
+      }
+
       const { rows } = await client.query(
         `INSERT INTO users (name, username, password_hash, role)
          VALUES ($1, $2, $3, $4)
          RETURNING id, name, username, role, is_active, created_at`,
-        [name.trim(), username.trim(), passwordHash, role]
+        [name.trim(), cleanUsername, passwordHash, role]
       );
       const user = rows[0];
 
@@ -68,10 +77,14 @@ router.post('/users', requireAuth, requireRole('admin'), async (req, res) => {
 router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'user id');
-    const { name, role, is_active, password } = req.body || {};
+    const { name, username, role, is_active, password } = req.body || {};
 
     if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
       throw new HttpError(400, 'name must be a non-empty string');
+    }
+    const nextUsernameInput = username !== undefined ? (typeof username === 'string' ? username.trim().toLowerCase() : '') : undefined;
+    if (nextUsernameInput !== undefined && !nextUsernameInput) {
+      throw new HttpError(400, 'username must be a non-empty string');
     }
     if (role !== undefined && !VALID_ROLES.includes(role)) {
       throw new HttpError(400, 'role must be admin or cashier');
@@ -98,8 +111,19 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
       const existing = existingRows[0];
 
       const nextName = name !== undefined ? name.trim() : existing.name;
+      const nextUsername = nextUsernameInput !== undefined ? nextUsernameInput : existing.username;
       const nextRole = role !== undefined ? role : existing.role;
       const nextActive = is_active !== undefined ? is_active : existing.is_active;
+
+      if (nextUsernameInput !== undefined) {
+        const { rows: dupRows } = await client.query(
+          'SELECT id FROM users WHERE lower(username) = $1 AND id <> $2 LIMIT 1',
+          [nextUsername, id]
+        );
+        if (dupRows.length > 0) {
+          throw new HttpError(409, 'Username already exists');
+        }
+      }
 
       if (id === req.user.id) {
         if (!nextActive) {
@@ -126,12 +150,13 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
       const { rows } = await client.query(
         `UPDATE users
          SET name = $1,
-             role = $2,
-             is_active = $3,
-             password_hash = COALESCE($4, password_hash)
-         WHERE id = $5
+             username = $2,
+             role = $3,
+             is_active = $4,
+             password_hash = COALESCE($5, password_hash)
+         WHERE id = $6
          RETURNING id, name, username, role, is_active, created_at`,
-        [nextName, nextRole, nextActive, nextHash, id]
+        [nextName, nextUsername, nextRole, nextActive, nextHash, id]
       );
       const user = rows[0];
 
@@ -141,8 +166,8 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
         entity: 'users',
         entityId: id,
         details: {
-          old: { name: existing.name, role: existing.role, is_active: existing.is_active },
-          new: { name: user.name, role: user.role, is_active: user.is_active },
+          old: { name: existing.name, username: existing.username, role: existing.role, is_active: existing.is_active },
+          new: { name: user.name, username: user.username, role: user.role, is_active: user.is_active },
           password_changed: password !== undefined,
         },
       });
@@ -152,7 +177,7 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
 
     return res.json(updated);
   } catch (err) {
-    return handleRouteError(res, err, 'PUT /users/:id');
+    return handleRouteError(res, err, 'PUT /users/:id', 'Username already exists');
   }
 });
 

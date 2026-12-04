@@ -19,7 +19,7 @@ router.post('/auth/login', async (req, res) => {
     const { rows } = await query(
       `SELECT id, name, username, password_hash, role, is_active
        FROM users
-       WHERE username = $1`,
+       WHERE lower(username) = lower($1)`,
       [username.trim()]
     );
 
