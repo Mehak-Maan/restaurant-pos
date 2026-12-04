@@ -2,11 +2,29 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query, withTransaction } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
-import { handleRouteError, HttpError, parsePositiveInt, writeAuditLog } from '../utils/helpers.js';
+import {
+  handleRouteError,
+  HttpError,
+  parsePositiveInt,
+  validatePasswordForRole,
+  writeAuditLog,
+} from '../utils/helpers.js';
 
 const router = Router();
 
 const VALID_ROLES = ['admin', 'cashier'];
+
+async function ensureNotLastActiveAdmin(client, excludeUserId, message) {
+  const { rows } = await client.query(
+    `SELECT COUNT(*)::int AS cnt
+     FROM users
+     WHERE role = 'admin' AND is_active = TRUE AND id <> $1`,
+    [excludeUserId]
+  );
+  if (rows[0].cnt === 0) {
+    throw new HttpError(400, message);
+  }
+}
 
 router.get('/users', requireAuth, requireRole('admin'), async (req, res) => {
   try {
@@ -136,16 +154,13 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
 
       // Protect the last active admin from being deactivated or demoted
       if (existing.role === 'admin' && existing.is_active && (nextRole !== 'admin' || !nextActive)) {
-        const { rows: countRows } = await client.query(
-          `SELECT COUNT(*)::int AS cnt
-           FROM users
-           WHERE role = 'admin' AND is_active = TRUE AND id <> $1`,
-          [id]
-        );
-        if (countRows[0].cnt === 0) {
-          throw new HttpError(400, 'Cannot deactivate or demote the last active admin');
-        }
+        await ensureNotLastActiveAdmin(client, id, 'Cannot deactivate or demote the last active admin');
       }
+
+      const shouldBumpToken =
+        (existing.is_active && !nextActive) ||
+        existing.role !== nextRole ||
+        password !== undefined;
 
       const { rows } = await client.query(
         `UPDATE users
@@ -153,10 +168,11 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
              username = $2,
              role = $3,
              is_active = $4,
-             password_hash = COALESCE($5, password_hash)
-         WHERE id = $6
+             password_hash = COALESCE($5, password_hash),
+             token_version = CASE WHEN $6 THEN token_version + 1 ELSE token_version END
+         WHERE id = $7
          RETURNING id, name, username, role, is_active, created_at`,
-        [nextName, nextUsername, nextRole, nextActive, nextHash, id]
+        [nextName, nextUsername, nextRole, nextActive, nextHash, shouldBumpToken, id]
       );
       const user = rows[0];
 
@@ -178,6 +194,123 @@ router.put('/users/:id', requireAuth, requireRole('admin'), async (req, res) => 
     return res.json(updated);
   } catch (err) {
     return handleRouteError(res, err, 'PUT /users/:id', 'Username already exists');
+  }
+});
+
+router.post('/users/:id/reset-password', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'user id');
+    const { new_password } = req.body || {};
+    if (typeof new_password !== 'string' || !new_password) {
+      throw new HttpError(400, 'new_password is required');
+    }
+
+    await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        'SELECT id, username, role FROM users WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (rows.length === 0) {
+        throw new HttpError(404, 'User not found');
+      }
+      const existing = rows[0];
+
+      validatePasswordForRole(new_password, existing.role, 'New password');
+      const passwordHash = await bcrypt.hash(new_password, 10);
+
+      await client.query(
+        `UPDATE users
+         SET password_hash = $1,
+             token_version = token_version + 1
+         WHERE id = $2`,
+        [passwordHash, id]
+      );
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'user.reset_password',
+        entity: 'users',
+        entityId: id,
+        details: { username: existing.username, role: existing.role },
+      });
+    });
+
+    return res.json({ ok: true });
+  } catch (err) {
+    return handleRouteError(res, err, 'POST /users/:id/reset-password');
+  }
+});
+
+router.delete('/users/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'user id');
+    if (id === req.user.id) {
+      throw new HttpError(400, 'You cannot delete your own account');
+    }
+
+    const result = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `SELECT id, name, username, role, is_active
+         FROM users
+         WHERE id = $1
+         FOR UPDATE`,
+        [id]
+      );
+      if (rows.length === 0) {
+        throw new HttpError(404, 'User not found');
+      }
+      const existing = rows[0];
+
+      if (existing.role === 'admin' && existing.is_active) {
+        await ensureNotLastActiveAdmin(client, id, 'Cannot delete the last active admin');
+      }
+
+      const { rows: refRows } = await client.query(
+        `SELECT (
+           EXISTS (SELECT 1 FROM orders WHERE created_by = $1)
+           OR EXISTS (SELECT 1 FROM purchases WHERE created_by = $1)
+           OR EXISTS (SELECT 1 FROM expenses WHERE created_by = $1)
+           OR EXISTS (SELECT 1 FROM audit_log WHERE user_id = $1)
+         ) AS has_refs`,
+        [id]
+      );
+
+      if (refRows[0].has_refs) {
+        await client.query(
+          `UPDATE users
+           SET is_active = FALSE,
+               token_version = token_version + 1
+           WHERE id = $1`,
+          [id]
+        );
+
+        await writeAuditLog(client, {
+          userId: req.user.id,
+          action: 'user.deactivate',
+          entity: 'users',
+          entityId: id,
+          details: { name: existing.name, username: existing.username, role: existing.role },
+        });
+
+        return { deleted: false, deactivated: true };
+      }
+
+      await client.query('DELETE FROM users WHERE id = $1', [id]);
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'user.delete',
+        entity: 'users',
+        entityId: id,
+        details: { name: existing.name, username: existing.username, role: existing.role },
+      });
+
+      return { deleted: true, deactivated: false };
+    });
+
+    return res.json(result);
+  } catch (err) {
+    return handleRouteError(res, err, 'DELETE /users/:id');
   }
 });
 
