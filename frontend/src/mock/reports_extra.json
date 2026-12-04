@@ -1,0 +1,111 @@
+{
+  "monthly": [
+    {
+      "month": "2026-07-01",
+      "orders": 480,
+      "sales": 590000,
+      "purchases": 335000,
+      "expenses": 112000,
+      "profit": 143000
+    },
+    {
+      "month": "2026-08-01",
+      "orders": 525,
+      "sales": 648000,
+      "purchases": 362000,
+      "expenses": 115000,
+      "profit": 171000
+    },
+    {
+      "month": "2026-09-01",
+      "orders": 570,
+      "sales": 695000,
+      "purchases": 388000,
+      "expenses": 118000,
+      "profit": 189000
+    },
+    {
+      "month": "2026-10-01",
+      "orders": 610,
+      "sales": 742000,
+      "purchases": 410000,
+      "expenses": 120000,
+      "profit": 212000
+    },
+    {
+      "month": "2026-11-01",
+      "orders": 655,
+      "sales": 801500,
+      "purchases": 438000,
+      "expenses": 125000,
+      "profit": 238500
+    },
+    {
+      "month": "2026-12-01",
+      "orders": 96,
+      "sales": 124800,
+      "purchases": 45500,
+      "expenses": 83500,
+      "profit": -4200
+    }
+  ],
+  "purchase_items": [
+    { "month": "2026-07-01", "item_name": "Chicken", "unit": "kg", "qty": 320, "amount": 217600 },
+    { "month": "2026-07-01", "item_name": "Atta", "unit": "kg", "qty": 260, "amount": 39000 },
+    { "month": "2026-07-01", "item_name": "Ghee", "unit": "kg", "qty": 48, "amount": 43200 },
+    { "month": "2026-07-01", "item_name": "Oil", "unit": "litre", "qty": 64, "amount": 35200 },
+
+    { "month": "2026-08-01", "item_name": "Chicken", "unit": "kg", "qty": 345, "amount": 238050 },
+    { "month": "2026-08-01", "item_name": "Atta", "unit": "kg", "qty": 280, "amount": 42000 },
+    { "month": "2026-08-01", "item_name": "Ghee", "unit": "kg", "qty": 50, "amount": 45000 },
+    { "month": "2026-08-01", "item_name": "Oil", "unit": "litre", "qty": 67, "amount": 36950 },
+
+    { "month": "2026-09-01", "item_name": "Chicken", "unit": "kg", "qty": 370, "amount": 255300 },
+    { "month": "2026-09-01", "item_name": "Atta", "unit": "kg", "qty": 295, "amount": 44250 },
+    { "month": "2026-09-01", "item_name": "Ghee", "unit": "kg", "qty": 54, "amount": 48600 },
+    { "month": "2026-09-01", "item_name": "Oil", "unit": "litre", "qty": 72, "amount": 39850 },
+
+    { "month": "2026-10-01", "item_name": "Chicken", "unit": "kg", "qty": 390, "amount": 273000 },
+    { "month": "2026-10-01", "item_name": "Atta", "unit": "kg", "qty": 300, "amount": 45000 },
+    { "month": "2026-10-01", "item_name": "Ghee", "unit": "kg", "qty": 55, "amount": 49500 },
+    { "month": "2026-10-01", "item_name": "Oil", "unit": "litre", "qty": 77, "amount": 42500 },
+
+    { "month": "2026-11-01", "item_name": "Chicken", "unit": "kg", "qty": 410, "amount": 287000 },
+    { "month": "2026-11-01", "item_name": "Atta", "unit": "kg", "qty": 320, "amount": 48000 },
+    { "month": "2026-11-01", "item_name": "Ghee", "unit": "kg", "qty": 60, "amount": 54000 },
+    { "month": "2026-11-01", "item_name": "Oil", "unit": "litre", "qty": 90, "amount": 49000 },
+
+    { "month": "2026-12-01", "item_name": "Chicken", "unit": "kg", "qty": 20, "amount": 14000 },
+    { "month": "2026-12-01", "item_name": "Oil", "unit": "litre", "qty": 30, "amount": 16500 },
+    { "month": "2026-12-01", "item_name": "Mozzarella Cheese", "unit": "kg", "qty": 15, "amount": 15000 }
+  ],
+  "top_items": [
+    { "item_name": "Tikka Pizza", "variant_name": "M", "qty": 31, "amount": 31000 },
+    { "item_name": "Chicken Biryani", "variant_name": "Full", "qty": 22, "amount": 19800 },
+    { "item_name": "Zinger Burger", "variant_name": "Regular", "qty": 54, "amount": 18900 },
+    { "item_name": "Chicken Karahi", "variant_name": "Full", "qty": 14, "amount": 25200 },
+    { "item_name": "Chicken Shawarma", "variant_name": "Regular", "qty": 42, "amount": 10500 }
+  ],
+  "cashier_sales_by_month": {
+    "2026-07": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 295, "sales": 362000, "cancelled": 6 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 185, "sales": 228000, "cancelled": 4 }
+    ],
+    "2026-08": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 320, "sales": 398000, "cancelled": 5 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 205, "sales": 250000, "cancelled": 3 }
+    ],
+    "2026-09": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 340, "sales": 420000, "cancelled": 7 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 230, "sales": 275000, "cancelled": 5 }
+    ],
+    "2026-10": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 365, "sales": 448000, "cancelled": 4 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 245, "sales": 294000, "cancelled": 6 }
+    ],
+    "2026-11": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 390, "sales": 481500, "cancelled": 5 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 265, "sales": 320000, "cancelled": 4 }
+    ]
+  }
+}

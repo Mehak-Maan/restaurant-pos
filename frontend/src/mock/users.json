@@ -1,0 +1,50 @@
+[
+  {
+    "id": 1,
+    "name": "Zeenat",
+    "username": "admin",
+    "role": "admin",
+    "is_active": true,
+    "created_at": "2026-07-01T09:00:00.000Z"
+  },
+  {
+    "id": 2,
+    "name": "Rabia",
+    "username": "cashier",
+    "role": "cashier",
+    "is_active": true,
+    "created_at": "2026-07-01T09:15:00.000Z"
+  },
+  {
+    "id": 3,
+    "name": "Bilal Ahmed",
+    "username": "cashier1",
+    "role": "cashier",
+    "is_active": true,
+    "created_at": "2026-09-12T10:30:00.000Z"
+  },
+  {
+    "id": 4,
+    "name": "Usman Khan",
+    "username": "usman",
+    "role": "cashier",
+    "is_active": false,
+    "created_at": "2026-08-05T14:00:00.000Z"
+  },
+  {
+    "id": 5,
+    "name": "Mehak",
+    "username": "mehak",
+    "role": "admin",
+    "is_active": true,
+    "created_at": "2026-07-05T11:00:00.000Z"
+  },
+  {
+    "id": 6,
+    "name": "Sana Tariq",
+    "username": "sana",
+    "role": "cashier",
+    "is_active": true,
+    "created_at": "2026-11-20T12:00:00.000Z"
+  }
+]

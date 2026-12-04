@@ -1,0 +1,114 @@
+{
+  "suppliers": [
+    {
+      "id": 3,
+      "name": "Madina Flour & Rice Mills",
+      "phone": "0301-4455667"
+    },
+    {
+      "id": 4,
+      "name": "Al-Noor Dairy & Cheese",
+      "phone": "0321-7788990"
+    },
+    {
+      "id": 5,
+      "name": "Subhan Fresh Vegetables",
+      "phone": "0333-5566778"
+    }
+  ],
+  "purchases": [
+    {
+      "id": 2,
+      "supplier_id": 2,
+      "purchase_date": "2026-12-02",
+      "total_amount": 31500,
+      "paid_amount": 25000,
+      "items": [
+        {
+          "item_name": "Oil",
+          "qty": 30,
+          "unit": "litre",
+          "unit_cost": 550
+        },
+        {
+          "item_name": "Mozzarella Cheese",
+          "qty": 15,
+          "unit": "kg",
+          "unit_cost": 1000
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "supplier_id": 3,
+      "purchase_date": "2026-11-30",
+      "total_amount": 27500,
+      "paid_amount": 27500,
+      "items": [
+        {
+          "item_name": "Atta",
+          "qty": 100,
+          "unit": "kg",
+          "unit_cost": 150
+        },
+        {
+          "item_name": "Basmati Rice",
+          "qty": 50,
+          "unit": "kg",
+          "unit_cost": 250
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "supplier_id": 1,
+      "purchase_date": "2026-11-28",
+      "total_amount": 35000,
+      "paid_amount": 35000,
+      "items": [
+        {
+          "item_name": "Chicken",
+          "qty": 50,
+          "unit": "kg",
+          "unit_cost": 700
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "supplier_id": 4,
+      "purchase_date": "2026-11-26",
+      "total_amount": 18000,
+      "paid_amount": 18000,
+      "items": [
+        {
+          "item_name": "Ghee",
+          "qty": 20,
+          "unit": "kg",
+          "unit_cost": 900
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "supplier_id": 5,
+      "purchase_date": "2026-11-22",
+      "total_amount": 9600,
+      "paid_amount": 9600,
+      "items": [
+        {
+          "item_name": "Onion & Tomatoes",
+          "qty": 40,
+          "unit": "kg",
+          "unit_cost": 120
+        },
+        {
+          "item_name": "Potatoes (Fries)",
+          "qty": 40,
+          "unit": "kg",
+          "unit_cost": 120
+        }
+      ]
+    }
+  ]
+}
