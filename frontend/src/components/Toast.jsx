@@ -91,3 +91,5 @@ export function useToast() {
   }
   return ctx;
 }
+
+export default Toast;
