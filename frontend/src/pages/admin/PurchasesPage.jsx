@@ -18,9 +18,9 @@ import {
   Modal,
   PageHeader,
   Select,
-  SuccessBanner,
   Table,
   formatRs,
+  useToast,
 } from '../../components';
 
 const UNITS = ['kg', 'litre', 'pcs', 'dozen', 'pack', 'box'];
@@ -33,10 +33,10 @@ const EMPTY_PURCHASE_ITEM = {
 };
 
 export default function PurchasesPage() {
+  const toast = useToast();
   const [tab, setTab] = useState('purchases'); // 'purchases' | 'suppliers' | 'expenses'
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const [suppliers, setSuppliers] = useState([]);
   const [purchases, setPurchases] = useState([]);
@@ -85,7 +85,7 @@ export default function PurchasesPage() {
   const loadAll = useCallback(async () => {
     try {
       setLoading(true);
-      setError('');
+      setLoadError('');
       const [purchasesRes, suppliersRes, expensesRes, namesRes] =
         await Promise.all([
           api.getPurchases({ from: fromDate || undefined, to: toDate || undefined }),
@@ -106,7 +106,7 @@ export default function PurchasesPage() {
       setExpenses(Array.isArray(expensesRes) ? expensesRes : []);
       setItemNameSuggestions(Array.isArray(namesRes) ? namesRes : []);
     } catch (err) {
-      setError(err.message || 'Failed to load purchases and expenses');
+      setLoadError(err.message || 'Failed to load purchases and expenses');
     } finally {
       setLoading(false);
     }
@@ -205,10 +205,11 @@ export default function PurchasesPage() {
         notes: '',
         items: [{ ...EMPTY_PURCHASE_ITEM }],
       });
-      setSuccess('Purchase recorded successfully.');
+      toast.success('Purchase recorded successfully.');
       await loadAll();
     } catch (err) {
       setPurchaseFormError(err.message || 'Failed to record purchase');
+      toast.error(err.message || 'Failed to record purchase');
     } finally {
       setPurchaseSaving(false);
     }
@@ -219,7 +220,6 @@ export default function PurchasesPage() {
     if (!supplierForm.name.trim()) return;
     try {
       setSupplierSaving(true);
-      setError('');
       const payload = {
         name: supplierForm.name.trim(),
         phone: supplierForm.phone.trim() || null,
@@ -227,16 +227,16 @@ export default function PurchasesPage() {
       };
       if (supplierForm.id) {
         await api.updateSupplier(supplierForm.id, payload);
-        setSuccess(`Updated supplier "${payload.name}".`);
+        toast.success(`Updated supplier "${payload.name}".`);
       } else {
         await api.createSupplier(payload);
-        setSuccess(`Added supplier "${payload.name}".`);
+        toast.success(`Added supplier "${payload.name}".`);
       }
       setSupplierModalOpen(false);
       setSupplierForm({ id: null, name: '', phone: '', notes: '' });
       await loadAll();
     } catch (err) {
-      setError(err.message || 'Failed to save supplier');
+      toast.error(err.message || 'Failed to save supplier');
     } finally {
       setSupplierSaving(false);
     }
@@ -273,10 +273,11 @@ export default function PurchasesPage() {
         expense_date: getLocalDateString(),
         notes: '',
       });
-      setSuccess('Expense recorded.');
+      toast.success('Expense recorded.');
       await loadAll();
     } catch (err) {
       setExpenseError(err.message || 'Failed to save expense');
+      toast.error(err.message || 'Failed to save expense');
     } finally {
       setExpenseSaving(false);
     }
@@ -323,8 +324,7 @@ export default function PurchasesPage() {
         }
       />
 
-      <ErrorBanner message={error} onRetry={loadAll} />
-      <SuccessBanner message={success} onDismiss={() => setSuccess('')} />
+      <ErrorBanner message={loadError} onRetry={loadAll} />
 
       {/* Navigation Tabs + Date Filter */}
       <Card bodyClassName="p-4">

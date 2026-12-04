@@ -8,10 +8,11 @@ import {
   Input,
   LoadingSkeleton,
   PageHeader,
-  SuccessBanner,
+  useToast,
 } from '../../components';
 
 export default function SettingsPage() {
+  const toast = useToast();
   const [form, setForm] = useState({
     restaurant_name: '',
     address: '',
@@ -26,13 +27,12 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testingPrinter, setTestingPrinter] = useState(null);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const loadSettings = useCallback(async () => {
     try {
       setLoading(true);
-      setError('');
+      setLoadError('');
       const data = await api.getSettings();
       if (data) {
         setForm({
@@ -48,7 +48,7 @@ export default function SettingsPage() {
         });
       }
     } catch (err) {
-      setError(err.message || 'Failed to load settings');
+      setLoadError(err.message || 'Failed to load settings');
     } finally {
       setLoading(false);
     }
@@ -60,11 +60,9 @@ export default function SettingsPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    setError('');
-    setSuccess('');
 
     if (!form.restaurant_name.trim()) {
-      setError('Restaurant name is required.');
+      toast.error('Restaurant name is required.');
       return;
     }
     const tax = Number(form.tax_percent);
@@ -80,7 +78,7 @@ export default function SettingsPage() {
       Number.isNaN(delivery) ||
       delivery < 0
     ) {
-      setError('Tax % and service charge % must be 0-100, and delivery charge >= 0.');
+      toast.error('Tax % and service charge % must be 0-100, and delivery charge >= 0.');
       return;
     }
 
@@ -97,9 +95,9 @@ export default function SettingsPage() {
         cashier_printer: form.cashier_printer.trim(),
         kitchen_printer_ip: form.kitchen_printer_ip.trim(),
       });
-      setSuccess('Settings saved successfully.');
+      toast.success('Settings saved successfully.');
     } catch (err) {
-      setError(err.message || 'Failed to save settings');
+      toast.error(err.message || 'Failed to save settings');
     } finally {
       setSaving(false);
     }
@@ -108,15 +106,13 @@ export default function SettingsPage() {
   const handleTestPrinter = async (printer) => {
     try {
       setTestingPrinter(printer);
-      setError('');
-      setSuccess('');
       const res = await api.testPrinter(printer);
-      setSuccess(
+      toast.success(
         res?.message ||
           `Test print sent to ${printer === 'cashier' ? 'cashier' : 'kitchen'} printer.`
       );
     } catch (err) {
-      setError(err.message || `Failed to test ${printer} printer`);
+      toast.error(err.message || `Failed to test ${printer} printer`);
     } finally {
       setTestingPrinter(null);
     }
@@ -147,8 +143,7 @@ export default function SettingsPage() {
         }
       />
 
-      <ErrorBanner message={error} onRetry={loadSettings} />
-      <SuccessBanner message={success} onDismiss={() => setSuccess('')} />
+      <ErrorBanner message={loadError} onRetry={loadSettings} />
 
       <form id="settings-form" onSubmit={handleSave} className="space-y-5">
         <Card
@@ -254,9 +249,7 @@ export default function SettingsPage() {
                 onClick={() => handleTestPrinter('cashier')}
               >
                 <Printer className="w-4 h-4" />
-                {testingPrinter === 'cashier'
-                  ? 'Testing Cashier Printer...'
-                  : 'Test Print (Cashier)'}
+                {testingPrinter === 'cashier' ? 'Printing...' : 'Test Print (Cashier)'}
               </Button>
             </div>
 
@@ -276,9 +269,7 @@ export default function SettingsPage() {
                 onClick={() => handleTestPrinter('kitchen')}
               >
                 <Printer className="w-4 h-4" />
-                {testingPrinter === 'kitchen'
-                  ? 'Testing Kitchen Printer...'
-                  : 'Test Print (Kitchen)'}
+                {testingPrinter === 'kitchen' ? 'Printing...' : 'Test Print (Kitchen)'}
               </Button>
             </div>
           </div>

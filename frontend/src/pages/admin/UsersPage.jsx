@@ -21,15 +21,15 @@ import {
   Modal,
   PageHeader,
   Select,
-  SuccessBanner,
   Table,
+  useToast,
 } from '../../components';
 
 export default function UsersPage({ currentUser }) {
+  const toast = useToast();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   // Search & filters
   const [search, setSearch] = useState('');
@@ -67,11 +67,11 @@ export default function UsersPage({ currentUser }) {
   const loadUsers = useCallback(async () => {
     try {
       setLoading(true);
-      setError('');
+      setLoadError('');
       const list = await api.getUsers();
       setUsers(Array.isArray(list) ? list : []);
     } catch (err) {
-      setError(err.message || 'Failed to load users');
+      setLoadError(err.message || 'Failed to load users');
     } finally {
       setLoading(false);
     }
@@ -151,10 +151,11 @@ export default function UsersPage({ currentUser }) {
           is_active: userForm.is_active,
         });
         setUserModalOpen(false);
-        setSuccess(`Updated user "${userForm.name.trim()}".`);
+        toast.success(`Updated user "${userForm.name.trim()}".`);
         await loadUsers();
       } catch (err) {
         setUserFormError(err.message || 'Failed to update user');
+        toast.error(err.message || 'Failed to update user');
       } finally {
         setSavingUser(false);
       }
@@ -175,10 +176,11 @@ export default function UsersPage({ currentUser }) {
         role: userForm.role,
       });
       setUserModalOpen(false);
-      setSuccess(`Created user "${userForm.name.trim()}".`);
+      toast.success(`Created user "${userForm.name.trim()}".`);
       await loadUsers();
     } catch (err) {
       setUserFormError(err.message || 'Failed to create user');
+      toast.error(err.message || 'Failed to create user');
     } finally {
       setSavingUser(false);
     }
@@ -210,23 +212,23 @@ export default function UsersPage({ currentUser }) {
     try {
       setResetSaving(true);
       await api.resetUserPassword(resetTarget.id, resetPassword);
-      setSuccess(`Password reset for "${resetTarget.username}".`);
+      toast.success(`Password reset for "${resetTarget.username}".`);
       setResetTarget(null);
     } catch (err) {
       setResetError(err.message || 'Failed to reset password');
+      toast.error(err.message || 'Failed to reset password');
     } finally {
       setResetSaving(false);
     }
   };
 
   const handleOpenRemove = (u) => {
-    setError('');
     if (isSelf(u)) {
-      setError('You cannot remove your own currently logged-in account.');
+      toast.error('You cannot remove your own currently logged-in account.');
       return;
     }
     if (isLastActiveAdmin(u)) {
-      setError('Cannot remove the last active admin account.');
+      toast.error('Cannot remove the last active admin account.');
       return;
     }
     setRemoveError('');
@@ -240,18 +242,19 @@ export default function UsersPage({ currentUser }) {
       setRemoving(true);
       const res = await api.deleteUser(removeTarget.id);
       if (res?.deleted) {
-        setSuccess(`Deleted user "${removeTarget.name}" (had no orders).`);
+        toast.success(`Deleted user "${removeTarget.name}" (had no orders).`);
       } else if (res?.deactivated) {
-        setSuccess(
+        toast.success(
           `Deactivated "${removeTarget.name}" — existing sales history still keeps their name.`
         );
       } else {
-        setSuccess(`Updated user "${removeTarget.name}".`);
+        toast.success(`Updated user "${removeTarget.name}".`);
       }
       setRemoveTarget(null);
       await loadUsers();
     } catch (err) {
       setRemoveError(err.message || 'Failed to remove user');
+      toast.error(err.message || 'Failed to remove user');
     } finally {
       setRemoving(false);
     }
@@ -291,8 +294,7 @@ export default function UsersPage({ currentUser }) {
         </div>
       )}
 
-      <ErrorBanner message={error} onRetry={loadUsers} />
-      <SuccessBanner message={success} onDismiss={() => setSuccess('')} />
+      <ErrorBanner message={loadError} onRetry={loadUsers} />
 
       {/* Search & Filters */}
       <Card bodyClassName="p-4">
