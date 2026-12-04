@@ -1,1 +1,95 @@
 @import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --pos-primary: #EA580C;
+  --pos-primary-hover: #C2410C;
+  --pos-header: #0F172A;
+  --pos-bg: #F8FAFC;
+  --pos-card: #FFFFFF;
+  --pos-surface: #F1F5F9;
+  --pos-border: #E2E8F0;
+  --pos-text: #0F172A;
+  --pos-muted: #64748B;
+  --pos-success: #16A34A;
+  --pos-warning: #D97706;
+  --pos-danger: #DC2626;
+}
+
+.dark {
+  --pos-bg: #0B1120;
+  --pos-card: #1E293B;
+  --pos-surface: #0F172A;
+  --pos-border: #334155;
+  --pos-text: #F8FAFC;
+  --pos-muted: #94A3B8;
+}
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: var(--pos-bg);
+    color: var(--pos-text);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing inputs */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+.font-urdu {
+  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Segoe UI', Arial, sans-serif;
+  line-height: 2;
+}
+
+@keyframes pos-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pos-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-pos-fade {
+  animation: pos-fade-in 150ms ease-out;
+}
+
+.animate-pos-sheet {
+  animation: pos-slide-up 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Subtle custom scrollbars for POS panels */
+.pos-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.pos-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pos-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.3);
+  border-radius: 9999px;
+}
+
+.pos-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.5);
+}
