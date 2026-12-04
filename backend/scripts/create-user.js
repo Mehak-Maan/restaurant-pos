@@ -8,23 +8,41 @@ function printUsageAndExit() {
   process.exit(1);
 }
 
-if (!name?.trim() || !username?.trim() || !password || !['admin', 'cashier'].includes(role)) {
+const cleanName = typeof name === 'string' ? name.trim() : '';
+const cleanUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
+
+if (!cleanName || !cleanUsername || typeof password !== 'string' || !password || !['admin', 'cashier'].includes(role)) {
   printUsageAndExit();
 }
 
-try {
-  const passwordHash = await bcrypt.hash(password, 10);
-  const { rows } = await query(
-    `INSERT INTO users (name, username, password_hash, role)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id, name, username, role, is_active, created_at`,
-    [name.trim(), username.trim(), passwordHash, role]
-  );
+const minPasswordLength = role === 'admin' ? 8 : 6;
+if (password.length < minPasswordLength) {
+  console.error(`Error: password for ${role} must be at least ${minPasswordLength} characters.`);
+  process.exit(1);
+}
 
-  console.log('User created:', rows[0]);
+try {
+  const { rows: existing } = await query(
+    'SELECT id FROM users WHERE lower(username) = $1 LIMIT 1',
+    [cleanUsername]
+  );
+  if (existing.length > 0) {
+    console.error(`Error: username "${cleanUsername}" already exists.`);
+    process.exitCode = 1;
+  } else {
+    const passwordHash = await bcrypt.hash(password, 10);
+    const { rows } = await query(
+      `INSERT INTO users (name, username, password_hash, role)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name, username, role, is_active, created_at`,
+      [cleanName, cleanUsername, passwordHash, role]
+    );
+
+    console.log('User created:', rows[0]);
+  }
 } catch (err) {
   if (err.code === '23505') {
-    console.error(`Error: username "${username.trim()}" already exists.`);
+    console.error(`Error: username "${cleanUsername}" already exists.`);
   } else {
     console.error('Failed to create user:', err.message);
   }
