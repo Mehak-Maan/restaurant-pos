@@ -652,11 +652,12 @@ router.delete('/menu-items/:id', requireAuth, requireRole('admin'), async (req, 
       );
 
       if (refRows.length > 0) {
+        const archivedName = `${existing.name_en} [archived ${id}]`;
         await client.query(
           `UPDATE menu_items
-           SET is_archived = TRUE, is_available = FALSE
-           WHERE id = $1`,
-          [id]
+           SET is_archived = TRUE, is_available = FALSE, name_en = $1
+           WHERE id = $2`,
+          [archivedName, id]
         );
 
         await writeAuditLog(client, {
@@ -664,7 +665,7 @@ router.delete('/menu-items/:id', requireAuth, requireRole('admin'), async (req, 
           action: 'menu_item.archive',
           entity: 'menu_items',
           entityId: id,
-          details: { name_en: existing.name_en },
+          details: { name_en: existing.name_en, archived_name_en: archivedName },
         });
 
         return { ok: true, id, archived: true };
