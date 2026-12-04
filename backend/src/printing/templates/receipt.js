@@ -51,32 +51,35 @@ export function buildReceipt(order = {}, settings = {}) {
     lines.push(...wrapText(`Address: ${order.delivery_address}`));
   }
 
+  const QTY_COL_WIDTH = 3;
+  const AMOUNT_COL_WIDTH = 10;
+  const NAME_COL_WIDTH = SLIP_WIDTH - QTY_COL_WIDTH - AMOUNT_COL_WIDTH - 2;
+
   lines.push(divider('-'));
-  lines.push(`${'ITEM'.padEnd(SLIP_WIDTH - 13, ' ')}QTY    AMOUNT`);
+  lines.push(
+    `${'ITEM'.padEnd(NAME_COL_WIDTH, ' ')} ${'QTY'.padStart(QTY_COL_WIDTH, ' ')} ${'AMOUNT'.padStart(AMOUNT_COL_WIDTH, ' ')}`
+  );
   lines.push(divider('-'));
 
   // Items
   for (const item of order.items || []) {
     const fullName = formatSlipItemName(item);
-    const qtyStr = String(item.qty ?? 1).padStart(3, ' ');
-    const amtStr = formatMoney(item.line_total ?? Number(item.qty || 1) * Number(item.unit_price || 0)).padStart(9, ' ');
-    const rightCol = `${qtyStr} ${amtStr}`; // 13 chars
-    const maxNameWidth = SLIP_WIDTH - rightCol.length - 1;
+    const qtyRaw = String(item.qty ?? 1);
+    const qtyStr = qtyRaw.padStart(QTY_COL_WIDTH, ' ');
+    const amtRaw = formatMoney(
+      item.line_total ?? Number(item.qty || 1) * Number(item.unit_price || 0)
+    );
+    const amtStr = amtRaw.padStart(AMOUNT_COL_WIDTH, ' ');
+    const wrapped = wrapText(fullName, NAME_COL_WIDTH);
+    const nameLines = wrapped.length > 0 ? wrapped : ['Item'];
 
-    if (fullName.length <= maxNameWidth) {
-      lines.push(lrLine(fullName, rightCol));
-    } else {
-      const wrapped = wrapText(fullName, SLIP_WIDTH);
-      for (let i = 0; i < wrapped.length - 1; i++) {
-        lines.push(wrapped[i]);
-      }
-      const lastPart = wrapped[wrapped.length - 1];
-      if (lastPart.length <= maxNameWidth) {
-        lines.push(lrLine(lastPart, rightCol));
-      } else {
-        lines.push(lastPart);
-        lines.push(lrLine('', rightCol));
-      }
+    const rightPart = `${qtyStr} ${amtStr}`;
+    const firstNameWidth = Math.max(1, SLIP_WIDTH - rightPart.length - 1);
+    const firstName = nameLines[0].slice(0, firstNameWidth).padEnd(firstNameWidth, ' ');
+    lines.push(`${firstName} ${rightPart}`);
+
+    for (let i = 1; i < nameLines.length; i++) {
+      lines.push(nameLines[i]);
     }
   }
 
