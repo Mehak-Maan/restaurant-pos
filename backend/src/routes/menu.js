@@ -399,10 +399,64 @@ router.post('/menu-items', requireAuth, requireRole('admin'), async (req, res) =
   }
 });
 
+function validateUpdateVariants(variants) {
+  if (!Array.isArray(variants)) {
+    throw new HttpError(400, 'variants must be an array');
+  }
+
+  const seenIds = new Set();
+  const seenNames = new Set();
+
+  return variants.map((v, idx) => {
+    if (!v || typeof v !== 'object') {
+      throw new HttpError(400, `variants[${idx}] must be an object`);
+    }
+
+    let id = null;
+    if (v.id !== undefined && v.id !== null) {
+      id = parsePositiveInt(v.id, `variants[${idx}].id`);
+      if (seenIds.has(id)) {
+        throw new HttpError(400, `Duplicate variant id: ${id}`);
+      }
+      seenIds.add(id);
+    }
+
+    if (typeof v.variant_name !== 'string' || !v.variant_name.trim()) {
+      throw new HttpError(400, `variants[${idx}].variant_name is required`);
+    }
+    const variantName = v.variant_name.trim();
+    if (seenNames.has(variantName)) {
+      throw new HttpError(400, `Duplicate variant_name: ${variantName}`);
+    }
+    seenNames.add(variantName);
+
+    if (v.is_available !== undefined && typeof v.is_available !== 'boolean') {
+      throw new HttpError(400, `variants[${idx}].is_available must be a boolean`);
+    }
+
+    const price = v.price === undefined ? null : parseOptionalPrice(v.price);
+
+    return {
+      id,
+      variant_name: variantName,
+      price,
+      is_available: v.is_available,
+    };
+  });
+}
+
 router.put('/menu-items/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'menu item id');
-    const { category_id, name_en, name_ur, name_print, sort_order, is_available } = req.body || {};
+    const {
+      category_id,
+      name_en,
+      name_ur,
+      name_print,
+      sort_order,
+      is_available,
+      variants,
+    } = req.body || {};
 
     const nextCategoryIdInput =
       category_id !== undefined ? parsePositiveInt(category_id, 'category_id') : undefined;
@@ -422,6 +476,7 @@ router.put('/menu-items/:id', requireAuth, requireRole('admin'), async (req, res
     if (is_available !== undefined && typeof is_available !== 'boolean') {
       throw new HttpError(400, 'is_available must be a boolean');
     }
+    const parsedVariants = variants !== undefined ? validateUpdateVariants(variants) : undefined;
 
     const updated = await withTransaction(async (client) => {
       const { rows: existingRows } = await client.query(
@@ -465,6 +520,83 @@ router.put('/menu-items/:id', requireAuth, requireRole('admin'), async (req, res
          WHERE id = $7`,
         [nextCategoryId, nextNameEn, nextNameUr, nextNamePrint, nextAvailable, nextSortOrder, id]
       );
+
+      if (parsedVariants !== undefined) {
+        const { rows: existingVariantRows } = await client.query(
+          `SELECT id, variant_name, price, is_available
+           FROM menu_item_variants
+           WHERE menu_item_id = $1
+           ORDER BY id
+           FOR UPDATE`,
+          [id]
+        );
+        const existingById = new Map(existingVariantRows.map((v) => [v.id, v]));
+        const incomingIds = new Set();
+
+        for (const v of parsedVariants) {
+          if (v.id !== null) {
+            if (!existingById.has(v.id)) {
+              throw new HttpError(400, `Variant ${v.id} does not belong to menu item ${id}`);
+            }
+            incomingIds.add(v.id);
+          }
+        }
+
+        const missingIds = existingVariantRows
+          .filter((v) => !incomingIds.has(v.id))
+          .map((v) => v.id);
+        if (missingIds.length > 0) {
+          await client.query(
+            `UPDATE menu_item_variants
+             SET is_available = FALSE
+             WHERE id = ANY($1::int[])`,
+            [missingIds]
+          );
+        }
+
+        for (const v of parsedVariants) {
+          try {
+            if (v.id !== null) {
+              const prev = existingById.get(v.id);
+              const nextVarAvailable =
+                v.is_available !== undefined ? v.is_available : prev.is_available;
+              await client.query(
+                `UPDATE menu_item_variants
+                 SET variant_name = $1, price = $2, is_available = $3
+                 WHERE id = $4`,
+                [v.variant_name, v.price, nextVarAvailable, v.id]
+              );
+
+              const oldPrice = toNumber(prev.price);
+              if (oldPrice !== v.price) {
+                await writeAuditLog(client, {
+                  userId: req.user.id,
+                  action: 'menu.price_change',
+                  entity: 'menu_item_variants',
+                  entityId: v.id,
+                  details: {
+                    item_name: nextNameEn,
+                    old: { variant_name: prev.variant_name, price: oldPrice },
+                    new: { variant_name: v.variant_name, price: v.price },
+                  },
+                });
+              }
+            } else {
+              const nextVarAvailable = v.is_available !== undefined ? v.is_available : true;
+              await client.query(
+                `INSERT INTO menu_item_variants (menu_item_id, variant_name, price, is_available)
+                 VALUES ($1, $2, $3, $4)`,
+                [id, v.variant_name, v.price, nextVarAvailable]
+              );
+            }
+          } catch (variantErr) {
+            if (variantErr?.code === '23505') {
+              throw new HttpError(400, `Duplicate variant_name: ${v.variant_name}`);
+            }
+            throw variantErr;
+          }
+        }
+      }
 
       await writeAuditLog(client, {
         userId: req.user.id,
