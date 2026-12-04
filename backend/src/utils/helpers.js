@@ -87,6 +87,13 @@ export async function writeAuditLog(client, { userId, action, entity, entityId =
   );
 }
 
+export function validatePasswordForRole(password, role, fieldLabel = 'Password') {
+  const minLength = role === 'admin' ? 8 : 6;
+  if (typeof password !== 'string' || password.length < minLength) {
+    throw new HttpError(400, `${fieldLabel} must be at least ${minLength} characters`);
+  }
+}
+
 export function handleRouteError(res, err, label, duplicateMessage = 'Already exists') {
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.message });
