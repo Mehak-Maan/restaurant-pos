@@ -29,6 +29,7 @@ function statusLabel(status) {
 
 export default function SalesHistoryPage() {
   const [orders, setOrders] = useState([]);
+  const [cashiers, setCashiers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -37,8 +38,16 @@ export default function SalesHistoryPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
+  const [cashierFilter, setCashierFilter] = useState('');
 
   const [selectedOrder, setSelectedOrder] = useState(null);
+
+  useEffect(() => {
+    api
+      .getUsers()
+      .then((list) => setCashiers(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
 
   const loadOrders = useCallback(async () => {
     try {
@@ -50,6 +59,7 @@ export default function SalesHistoryPage() {
         status: statusFilter || undefined,
         type: typeFilter || undefined,
         payment_method: paymentFilter || undefined,
+        cashier_id: cashierFilter || undefined,
       });
       setOrders(Array.isArray(list) ? list : []);
     } catch (err) {
@@ -57,7 +67,7 @@ export default function SalesHistoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [fromDate, toDate, statusFilter, typeFilter, paymentFilter]);
+  }, [fromDate, toDate, statusFilter, typeFilter, paymentFilter, cashierFilter]);
 
   useEffect(() => {
     loadOrders();
@@ -83,6 +93,7 @@ export default function SalesHistoryPage() {
     setStatusFilter('');
     setTypeFilter('');
     setPaymentFilter('');
+    setCashierFilter('');
   };
 
   if (loading && orders.length === 0) {
@@ -114,7 +125,7 @@ export default function SalesHistoryPage() {
 
       {/* Filters */}
       <Card bodyClassName="p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           <div>
             <label
               htmlFor="sales-from"
@@ -179,6 +190,19 @@ export default function SalesHistoryPage() {
             <option value="online">Online</option>
             <option value="unpaid">Unpaid</option>
           </Select>
+          <Select
+            id="sales-cashier"
+            label="Cashier"
+            value={cashierFilter}
+            onChange={(e) => setCashierFilter(e.target.value)}
+          >
+            <option value="">All Cashiers</option>
+            {cashiers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.role})
+              </option>
+            ))}
+          </Select>
         </div>
       </Card>
 
@@ -231,6 +255,12 @@ export default function SalesHistoryPage() {
             ),
           },
           { key: 'order_date', label: 'Date', nowrap: true },
+          {
+            key: 'cashier_name',
+            label: 'Cashier',
+            nowrap: true,
+            render: (row) => row.cashier_name || '-',
+          },
           {
             key: 'order_type',
             label: 'Type / Customer',
@@ -353,6 +383,11 @@ export default function SalesHistoryPage() {
                   ? `Paid via ${(selectedOrder.payment_method || 'cash').toUpperCase()}`
                   : 'Unpaid'}
               </Badge>
+              {selectedOrder.cashier_name && (
+                <Badge tone="neutral">
+                  Cashier: {selectedOrder.cashier_name}
+                </Badge>
+              )}
             </div>
 
             {(selectedOrder.customer_name ||

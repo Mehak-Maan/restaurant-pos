@@ -85,5 +85,27 @@
     { "item_name": "Zinger Burger", "variant_name": "Regular", "qty": 54, "amount": 18900 },
     { "item_name": "Chicken Karahi", "variant_name": "Full", "qty": 14, "amount": 25200 },
     { "item_name": "Chicken Shawarma", "variant_name": "Regular", "qty": 42, "amount": 10500 }
-  ]
+  ],
+  "cashier_sales_by_month": {
+    "2026-07": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 295, "sales": 362000, "cancelled": 6 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 185, "sales": 228000, "cancelled": 4 }
+    ],
+    "2026-08": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 320, "sales": 398000, "cancelled": 5 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 205, "sales": 250000, "cancelled": 3 }
+    ],
+    "2026-09": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 340, "sales": 420000, "cancelled": 7 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 230, "sales": 275000, "cancelled": 5 }
+    ],
+    "2026-10": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 365, "sales": 448000, "cancelled": 4 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 245, "sales": 294000, "cancelled": 6 }
+    ],
+    "2026-11": [
+      { "user_id": 2, "cashier_name": "Rabia", "orders": 390, "sales": 481500, "cancelled": 5 },
+      { "user_id": 3, "cashier_name": "Bilal Ahmed", "orders": 265, "sales": 320000, "cancelled": 4 }
+    ]
+  }
 }

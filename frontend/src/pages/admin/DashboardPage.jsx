@@ -11,6 +11,7 @@ import { api, getLocalDateString } from '../../api';
 import {
   Button,
   Card,
+  CashierSalesCard,
   ErrorBanner,
   LoadingSkeleton,
   PageHeader,
@@ -22,6 +23,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [todayOrders, setTodayOrders] = useState([]);
+  const [cashierSales, setCashierSales] = useState([]);
   const [salesReport, setSalesReport] = useState(null);
   const [monthly, setMonthly] = useState([]);
 
@@ -32,12 +34,14 @@ export default function DashboardPage() {
     try {
       setLoading(true);
       setError('');
-      const [ordersRes, salesRes, monthlyRes] = await Promise.all([
+      const [ordersRes, cashierRes, salesRes, monthlyRes] = await Promise.all([
         api.getOrders({ date: today }),
+        api.getCashierSalesReport({ from: today, to: today }),
         api.getSalesReport(),
         api.getMonthlyReport(),
       ]);
       setTodayOrders(Array.isArray(ordersRes) ? ordersRes : []);
+      setCashierSales(Array.isArray(cashierRes) ? cashierRes : []);
       setSalesReport(salesRes || null);
       setMonthly(Array.isArray(monthlyRes) ? monthlyRes : []);
     } catch (err) {
@@ -334,6 +338,13 @@ export default function DashboardPage() {
           )}
         </Card>
       </div>
+
+      {/* Sales by Cashier (Today) */}
+      <CashierSalesCard
+        title={`Sales by Cashier (Today · ${today})`}
+        subtitle="Today's orders and revenue per cashier (cancelled excluded from sales)"
+        data={cashierSales}
+      />
     </div>
   );
 }

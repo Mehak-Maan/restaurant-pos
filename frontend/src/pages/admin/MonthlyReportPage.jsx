@@ -4,6 +4,7 @@ import { api } from '../../api';
 import {
   Button,
   Card,
+  CashierSalesCard,
   ErrorBanner,
   LoadingSkeleton,
   PageHeader,
@@ -13,10 +14,24 @@ import {
   formatRs,
 } from '../../components';
 
+function getMonthBounds(ym) {
+  if (!ym) return { from: '', to: '' };
+  const [y, m] = String(ym).slice(0, 7).split('-').map(Number);
+  if (!y || !m) return { from: '', to: '' };
+  const from = `${y}-${String(m).padStart(2, '0')}-01`;
+  const lastDay = new Date(y, m, 0).getDate();
+  const to = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  return { from, to };
+}
+
 export default function MonthlyReportPage() {
   const [monthly, setMonthly] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [purchaseItems, setPurchaseItems] = useState([]);
+  const [cashierSales, setCashierSales] = useState([]);
+  const [cashierFrom, setCashierFrom] = useState('');
+  const [cashierTo, setCashierTo] = useState('');
+  const [cashierLoading, setCashierLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [itemsLoading, setItemsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -61,8 +76,34 @@ export default function MonthlyReportPage() {
   useEffect(() => {
     if (selectedMonth) {
       loadPurchaseItems(selectedMonth);
+      const bounds = getMonthBounds(selectedMonth);
+      setCashierFrom(bounds.from);
+      setCashierTo(bounds.to);
     }
   }, [selectedMonth, loadPurchaseItems]);
+
+  useEffect(() => {
+    if (!cashierFrom && !cashierTo) return;
+    let active = true;
+    setCashierLoading(true);
+    api
+      .getCashierSalesReport({
+        from: cashierFrom || undefined,
+        to: cashierTo || undefined,
+      })
+      .then((rows) => {
+        if (active) setCashierSales(Array.isArray(rows) ? rows : []);
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Failed to load cashier sales');
+      })
+      .finally(() => {
+        if (active) setCashierLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [cashierFrom, cashierTo]);
 
   const monthlyTotals = useMemo(() => {
     return monthly.reduce(
@@ -404,6 +445,37 @@ export default function MonthlyReportPage() {
           />
         )}
       </Card>
+
+      {/* Sales by Cashier */}
+      <CashierSalesCard
+        title="Sales by Cashier"
+        subtitle={
+          cashierFrom || cashierTo
+            ? `Showing ${cashierFrom || '...'} to ${cashierTo || '...'} (cancelled excluded from sales)`
+            : 'Cancelled orders excluded from sales'
+        }
+        data={cashierSales}
+        loading={cashierLoading}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={cashierFrom}
+              onChange={(e) => setCashierFrom(e.target.value)}
+              aria-label="Cashier sales from date"
+              className="h-10 px-2.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-xs sm:text-sm text-[var(--pos-text)]"
+            />
+            <span className="text-xs text-[var(--pos-muted)]">to</span>
+            <input
+              type="date"
+              value={cashierTo}
+              onChange={(e) => setCashierTo(e.target.value)}
+              aria-label="Cashier sales to date"
+              className="h-10 px-2.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-xs sm:text-sm text-[var(--pos-text)]"
+            />
+          </div>
+        }
+      />
     </div>
   );
 }
