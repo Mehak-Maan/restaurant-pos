@@ -107,7 +107,6 @@ export default function PosPage({ user, onLogout }) {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [discountInput, setDiscountInput] = useState('0');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [cashReceived, setCashReceived] = useState('');
   const [validationError, setValidationError] = useState('');
@@ -353,7 +352,6 @@ export default function PosPage({ user, onLogout }) {
     setCustomerPhone('');
     setCustomerName('');
     setDeliveryAddress('');
-    setDiscountInput('0');
     setCashReceived('');
     setValidationError('');
   }, []);
@@ -391,7 +389,6 @@ export default function PosPage({ user, onLogout }) {
       customerPhone,
       customerName,
       deliveryAddress,
-      discountInput,
       paymentMethod,
       cashReceived,
     };
@@ -407,7 +404,6 @@ export default function PosPage({ user, onLogout }) {
     customerPhone,
     customerName,
     deliveryAddress,
-    discountInput,
     nextHoldNo,
     orderType,
     paymentMethod,
@@ -437,7 +433,6 @@ export default function PosPage({ user, onLogout }) {
             customerPhone,
             customerName,
             deliveryAddress,
-            discountInput,
             paymentMethod,
             cashReceived,
           });
@@ -452,7 +447,6 @@ export default function PosPage({ user, onLogout }) {
       setCustomerPhone(target.customerPhone);
       setCustomerName(target.customerName || '');
       setDeliveryAddress(target.deliveryAddress);
-      setDiscountInput(target.discountInput);
       setPaymentMethod(target.paymentMethod);
       setCashReceived(target.cashReceived);
       setValidationError('');
@@ -463,7 +457,6 @@ export default function PosPage({ user, onLogout }) {
       cashReceived,
       customerPhone,
       deliveryAddress,
-      discountInput,
       heldOrders,
       nextHoldNo,
       orderType,
@@ -588,19 +581,12 @@ export default function PosPage({ user, onLogout }) {
     [cart]
   );
 
-  const parsedDiscount = Number(discountInput);
-  const discountAmount =
-    Number.isFinite(parsedDiscount) && parsedDiscount > 0 ? parsedDiscount : 0;
-  const total = Math.max(0, subtotal - discountAmount);
+  const total = subtotal;
 
   const totalQty = useMemo(
     () => cart.reduce((sum, line) => sum + line.qty, 0),
     [cart]
   );
-
-  const isDiscountValid =
-    (discountInput === '' || (Number.isFinite(parsedDiscount) && parsedDiscount >= 0)) &&
-    discountAmount <= subtotal;
 
   const isOrderValid = useMemo(() => {
     if (cart.length === 0) return false;
@@ -611,9 +597,8 @@ export default function PosPage({ user, onLogout }) {
     ) {
       return false;
     }
-    if (!isDiscountValid) return false;
     return true;
-  }, [cart.length, customerPhone, deliveryAddress, isDiscountValid, orderType, tableNo]);
+  }, [cart.length, customerPhone, deliveryAddress, orderType, tableNo]);
 
   const validateBeforeReview = useCallback(() => {
     setValidationError('');
@@ -640,28 +625,13 @@ export default function PosPage({ user, onLogout }) {
         return false;
       }
     }
-    if (
-      discountInput !== '' &&
-      (!Number.isFinite(parsedDiscount) || parsedDiscount < 0)
-    ) {
-      setValidationError('Discount must be 0 or greater.');
-      return false;
-    }
-    if (discountAmount > subtotal) {
-      setValidationError('Discount cannot exceed subtotal.');
-      return false;
-    }
     return true;
   }, [
     cart.length,
     customerPhone,
     deliveryAddress,
-    discountAmount,
-    discountInput,
     isOffline,
     orderType,
-    parsedDiscount,
-    subtotal,
     tableNo,
   ]);
 
@@ -683,7 +653,7 @@ export default function PosPage({ user, onLogout }) {
             delivery_address: deliveryAddress.trim(),
           }
         : {}),
-      discount: discountAmount,
+      discount: 0,
       payment_method: paymentMethod,
       items: cart.map((line) => ({
         ...(line.type === 'deal'
@@ -853,7 +823,6 @@ export default function PosPage({ user, onLogout }) {
   const cartPanelProps = {
     items: cart,
     subtotal,
-    discountAmount,
     total,
     orderType,
     onOrderTypeChange: handleOrderTypeChange,
@@ -875,11 +844,6 @@ export default function PosPage({ user, onLogout }) {
     deliveryAddress,
     onDeliveryAddressChange: (val) => {
       setDeliveryAddress(val);
-      setValidationError('');
-    },
-    discountInput,
-    onDiscountInputChange: (val) => {
-      setDiscountInput(val);
       setValidationError('');
     },
     paymentMethod,
@@ -1288,7 +1252,6 @@ export default function PosPage({ user, onLogout }) {
         deliveryAddress={deliveryAddress}
         paymentMethod={paymentMethod}
         subtotal={subtotal}
-        discountAmount={discountAmount}
         total={total}
         cashReceived={cashReceived}
         submitting={submitting}
