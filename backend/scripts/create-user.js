@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { pool, query } from '../src/db.js';
+import { validatePasswordForRole } from '../src/utils/helpers.js';
 
 const [, , name, username, password, role] = process.argv;
 
@@ -15,9 +16,10 @@ if (!cleanName || !cleanUsername || typeof password !== 'string' || !password ||
   printUsageAndExit();
 }
 
-const minPasswordLength = role === 'admin' ? 8 : 6;
-if (password.length < minPasswordLength) {
-  console.error(`Error: password for ${role} must be at least ${minPasswordLength} characters.`);
+try {
+  validatePasswordForRole(password, role, 'password');
+} catch (err) {
+  console.error(`Error: ${err.message}.`);
   process.exit(1);
 }
 
