@@ -41,6 +41,26 @@ function ProtectedPosRoute({ user, authChecking, onLogout }) {
   return <PosPage user={user} onLogout={onLogout} />;
 }
 
+function ProtectedAdminRoute({ user, authChecking, onLogout }) {
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-100 text-gray-600 font-medium">
+        Checking session...
+      </div>
+    );
+  }
+
+  if (!user || !api.getAuthToken()) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (user.role !== 'admin') {
+    return <Navigate to="/pos" replace />;
+  }
+
+  return <AdminPage user={user} onLogout={onLogout} />;
+}
+
 export default function App() {
   const navigate = useNavigate();
   const [user, setUser] = useState(() => api.getAuthUser());
@@ -88,14 +108,16 @@ export default function App() {
     };
   }, []);
 
+  const homeRoute = user?.role === 'admin' ? '/admin' : '/pos';
+
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/pos" replace />} />
+      <Route path="/" element={<Navigate to={homeRoute} replace />} />
       <Route
         path="/login"
         element={
           user && api.getAuthToken() ? (
-            <Navigate to="/pos" replace />
+            <Navigate to={homeRoute} replace />
           ) : (
             <LoginPage onLoginSuccess={setUser} />
           )
@@ -111,7 +133,16 @@ export default function App() {
           />
         }
       />
-      <Route path="/admin/*" element={<AdminPage user={user} onLogout={handleLogout} />} /> {/* Zeenat: admin panel */}
+      <Route
+        path="/admin/*"
+        element={
+          <ProtectedAdminRoute
+            user={user}
+            authChecking={authChecking}
+            onLogout={handleLogout}
+          />
+        }
+      />
     </Routes>
   );
 }

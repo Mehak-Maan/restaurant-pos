@@ -96,6 +96,9 @@ const mockPurchasesList = [
 const mockExpenses = initialExpenses.map((e) => ({ ...e }));
 let mockSettings = { ...initialSettings };
 const mockUsers = initialUsers.map((u) => ({ ...u }));
+const mockUserPasswords = new Map(
+  mockUsers.map((u) => [Number(u.id), u.role === 'admin' ? 'admin123' : 'cashier123'])
+);
 
 const extraPurchaseIds = new Set();
 const extraExpenseIds = new Set();
@@ -168,32 +171,19 @@ function mockLogin(username, password) {
     return Promise.reject(new Error('Mock login disabled'));
   }
 
-  // Test users exist ONLY in mock mode
-  const mockTestUsers = [
-    {
-      id: 1,
-      name: 'Admin',
-      username: 'admin',
-      pass: 'admin123',
-      role: 'admin',
-    },
-    {
-      id: 2,
-      name: 'Rabia',
-      username: 'cashier',
-      pass: 'cashier123',
-      role: 'cashier',
-    },
-  ];
-
   const cleanUsername = String(username || '').trim();
-  const match = mockTestUsers.find(
-    (u) => u.username === cleanUsername && u.pass === password
-  );
+  const match = mockUsers.find((u) => u.username === cleanUsername);
+  const storedPass = match ? mockUserPasswords.get(Number(match.id)) : null;
 
-  if (!match) {
+  if (!match || storedPass !== password) {
     return new Promise((_, reject) =>
       setTimeout(() => reject(new Error('Invalid username or password')), 200)
+    );
+  }
+
+  if (!match.is_active) {
+    return new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Account disabled')), 200)
     );
   }
 
@@ -246,10 +236,27 @@ function mockGetMe() {
     return Promise.reject(new Error('Session user not found'));
   }
 
-  return wait({ ...authUser });
+  const liveUser = mockUsers.find((u) => Number(u.id) === Number(authUser.id));
+  if (!liveUser) {
+    notifyUnauthorized();
+    return Promise.reject(new Error('Session user not found'));
+  }
+  if (!liveUser.is_active) {
+    notifyUnauthorized();
+    return Promise.reject(new Error('Account disabled'));
+  }
+
+  const synced = {
+    id: liveUser.id,
+    name: liveUser.name,
+    username: liveUser.username,
+    role: liveUser.role,
+  };
+  setAuthSession(authToken, synced);
+  return wait({ ...synced });
 }
 
-function mockGetOrders({ date, from, to, status, type, payment_status, payment_method } = {}) {
+function mockGetOrders({ date, from, to, status, type, payment_status, payment_method, cashier_id } = {}) {
   const filtered = mockOrders.filter((order) => {
     if (date && order.order_date !== date) return false;
     if (from && order.order_date < from) return false;
@@ -268,6 +275,7 @@ function mockGetOrders({ date, from, to, status, type, payment_status, payment_m
         return false;
       }
     }
+    if (cashier_id && Number(order.created_by) !== Number(cashier_id)) return false;
     return true;
   });
 
@@ -351,6 +359,8 @@ function mockCreateOrder(payload) {
     total,
     payment_method: payload.payment_method || 'cash',
     payment_status: payload.payment_method ? 'paid' : 'unpaid',
+    created_by: authUser?.id || null,
+    cashier_name: authUser?.name || authUser?.username || 'Cashier',
     created_at: new Date().toISOString(),
     items: resolvedItems,
   };
@@ -911,8 +921,8 @@ function mockCreateUser(payload) {
   if (!name || !username) {
     return Promise.reject(new Error('Name and username are required'));
   }
-  if (!password) {
-    return Promise.reject(new Error('Password is required'));
+  if (password.length < 6) {
+    return Promise.reject(new Error('Password must be at least 6 characters'));
   }
   if (mockUsers.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
     return Promise.reject(new Error('Username already exists'));
@@ -926,16 +936,146 @@ function mockCreateUser(payload) {
     created_at: new Date().toISOString(),
   };
   mockUsers.push(created);
+  mockUserPasswords.set(Number(created.id), password);
   return wait({ ...created });
+}
+
+function isLastActiveAdmin(userId) {
+  const target = mockUsers.find((u) => Number(u.id) === Number(userId));
+  if (!target || target.role !== 'admin' || !target.is_active) return false;
+  const activeAdmins = mockUsers.filter((u) => u.role === 'admin' && u.is_active);
+  return activeAdmins.length <= 1;
 }
 
 function mockUpdateUser(id, payload) {
   const user = mockUsers.find((u) => Number(u.id) === Number(id));
   if (!user) return Promise.reject(new Error('User not found'));
-  if (payload?.name !== undefined) user.name = String(payload.name).trim();
-  if (payload?.role !== undefined) user.role = payload.role === 'admin' ? 'admin' : 'cashier';
-  if (payload?.is_active !== undefined) user.is_active = Boolean(payload.is_active);
+
+  if (payload?.username !== undefined) {
+    const cleanUsername = String(payload.username).trim();
+    if (!cleanUsername) return Promise.reject(new Error('Username is required'));
+    const dup = mockUsers.some(
+      (u) => Number(u.id) !== Number(id) && u.username.toLowerCase() === cleanUsername.toLowerCase()
+    );
+    if (dup) return Promise.reject(new Error('Username already exists'));
+    user.username = cleanUsername;
+  }
+
+  const nextRole = payload?.role !== undefined ? (payload.role === 'admin' ? 'admin' : 'cashier') : user.role;
+  const nextActive = payload?.is_active !== undefined ? Boolean(payload.is_active) : user.is_active;
+
+  if (isLastActiveAdmin(id) && (nextRole !== 'admin' || !nextActive)) {
+    return Promise.reject(
+      new Error('Cannot deactivate or demote the last active admin account.')
+    );
+  }
+  if (authUser && Number(authUser.id) === Number(id) && !nextActive) {
+    return Promise.reject(new Error('You cannot deactivate your own logged-in account.'));
+  }
+
+  if (payload?.name !== undefined) {
+    const cleanName = String(payload.name).trim();
+    if (!cleanName) return Promise.reject(new Error('Name is required'));
+    user.name = cleanName;
+  }
+  user.role = nextRole;
+  user.is_active = nextActive;
+
+  if (authUser && Number(authUser.id) === Number(id)) {
+    setAuthSession(authToken, {
+      id: user.id,
+      name: user.name,
+      username: user.username,
+      role: user.role,
+    });
+  }
+
   return wait({ ...user });
+}
+
+function mockResetUserPassword(id, newPassword) {
+  const user = mockUsers.find((u) => Number(u.id) === Number(id));
+  if (!user) return Promise.reject(new Error('User not found'));
+  const pw = String(newPassword || '');
+  if (pw.length < 6) {
+    return Promise.reject(new Error('Password must be at least 6 characters'));
+  }
+  mockUserPasswords.set(Number(user.id), pw);
+  return wait({ ok: true });
+}
+
+function mockDeleteUser(id) {
+  const idx = mockUsers.findIndex((u) => Number(u.id) === Number(id));
+  if (idx === -1) return Promise.reject(new Error('User not found'));
+
+  if (authUser && Number(authUser.id) === Number(id)) {
+    return Promise.reject(new Error('You cannot remove your own logged-in account.'));
+  }
+  if (isLastActiveAdmin(id)) {
+    return Promise.reject(new Error('Cannot remove the last active admin account.'));
+  }
+
+  const hasOrders = mockOrders.some((o) => Number(o.created_by) === Number(id));
+  if (hasOrders) {
+    mockUsers[idx].is_active = false;
+    return wait({ deleted: false, deactivated: true });
+  }
+
+  mockUsers.splice(idx, 1);
+  mockUserPasswords.delete(Number(id));
+  return wait({ deleted: true, deactivated: false });
+}
+
+function mockChangePassword(oldPassword, newPassword) {
+  if (!authUser) return Promise.reject(new Error('Login required'));
+  const current = mockUserPasswords.get(Number(authUser.id));
+  if (current !== oldPassword) {
+    return Promise.reject(new Error('Current password is incorrect'));
+  }
+  if (!newPassword || String(newPassword).length < 6) {
+    return Promise.reject(new Error('New password must be at least 6 characters'));
+  }
+  mockUserPasswords.set(Number(authUser.id), String(newPassword));
+  return wait({ ok: true });
+}
+
+function mockGetCashierSalesReport({ from, to } = {}) {
+  if (from && to && from.slice(0, 7) === to.slice(0, 7)) {
+    const ym = from.slice(0, 7);
+    const [y, m] = ym.split('-').map(Number);
+    const lastDay = y && m ? `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` : '';
+    const preset = reportsExtra.cashier_sales_by_month?.[ym];
+    if (preset && from === `${ym}-01` && to === lastDay) {
+      return wait(preset.map((r) => ({ ...r })));
+    }
+  }
+
+  const byCashier = new Map();
+  for (const order of mockOrders) {
+    if (from && order.order_date < from) continue;
+    if (to && order.order_date > to) continue;
+    const userId = order.created_by ?? null;
+    const cashierName = order.cashier_name || 'Unassigned';
+    const key = userId !== null ? `id:${userId}` : `name:${cashierName}`;
+    const entry = byCashier.get(key) || {
+      user_id: userId,
+      cashier_name: cashierName,
+      orders: 0,
+      sales: 0,
+      cancelled: 0,
+    };
+    if (order.status === 'cancelled') {
+      entry.cancelled += 1;
+    } else {
+      entry.orders += 1;
+      entry.sales += Number(order.total || 0);
+    }
+    byCashier.set(key, entry);
+  }
+
+  return wait(
+    Array.from(byCashier.values()).sort((a, b) => b.sales - a.sales)
+  );
 }
 
 async function request(method, path, body) {
@@ -1025,6 +1165,7 @@ export const api = {
     if (params.type) qs.set('type', params.type);
     if (params.payment_status) qs.set('payment_status', params.payment_status);
     if (params.payment_method) qs.set('payment_method', params.payment_method);
+    if (params.cashier_id) qs.set('cashier_id', params.cashier_id);
     const query = qs.toString();
     return request('GET', `/orders${query ? `?${query}` : ''}`);
   },
@@ -1124,6 +1265,14 @@ export const api = {
     const query = qs.toString();
     return request('GET', `/reports/profit${query ? `?${query}` : ''}`);
   },
+  getCashierSalesReport: (params = {}) => {
+    if (USE_MOCK) return mockGetCashierSalesReport(params);
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    const query = qs.toString();
+    return request('GET', `/reports/cashier-sales${query ? `?${query}` : ''}`);
+  },
   getSuppliers: () =>
     USE_MOCK ? wait(mockSuppliers.map((s) => ({ ...s }))) : request('GET', '/suppliers'),
   createSupplier: (payload) =>
@@ -1165,6 +1314,16 @@ export const api = {
     USE_MOCK ? mockCreateUser(payload) : request('POST', '/users', payload),
   updateUser: (id, payload) =>
     USE_MOCK ? mockUpdateUser(id, payload) : request('PUT', `/users/${id}`, payload),
+  resetUserPassword: (id, new_password) =>
+    USE_MOCK
+      ? mockResetUserPassword(id, new_password)
+      : request('POST', `/users/${id}/reset-password`, { new_password }),
+  deleteUser: (id) =>
+    USE_MOCK ? mockDeleteUser(id) : request('DELETE', `/users/${id}`),
+  changePassword: (old_password, new_password) =>
+    USE_MOCK
+      ? mockChangePassword(old_password, new_password)
+      : request('POST', '/auth/change-password', { old_password, new_password }),
   testPrinter: (printer) =>
     USE_MOCK
       ? new Promise((resolve) =>

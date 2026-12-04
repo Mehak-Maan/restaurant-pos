@@ -28,7 +28,7 @@ export default function LoginPage({ onLoginSuccess }) {
       await api.login(username.trim(), password);
       const user = await api.getMe();
       onLoginSuccess(user);
-      navigate('/pos', { replace: true });
+      navigate(user?.role === 'admin' ? '/admin' : '/pos', { replace: true });
     } catch (err) {
       api.logout();
       setError(err.message || 'Login failed');

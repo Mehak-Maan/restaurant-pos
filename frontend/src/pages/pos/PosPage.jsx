@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  KeyRound,
   LogOut,
   Moon,
   RotateCcw,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, getLocalDateString } from '../../api';
+import { ChangePasswordModal } from '../../components';
 import AdminPinModal from './components/AdminPinModal.jsx';
 import CartPanel from './components/CartPanel.jsx';
 import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
@@ -96,6 +98,7 @@ export default function PosPage({ user, onLogout }) {
   // Review, Admin PIN & submission state
   const [reviewOpen, setReviewOpen] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [verifiedDiscount, setVerifiedDiscount] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
@@ -996,6 +999,15 @@ export default function PosPage({ user, onLogout }) {
               </div>
               <button
                 type="button"
+                onClick={() => setChangePasswordOpen(true)}
+                title="Change my password"
+                aria-label="Change my password"
+                className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+              </button>
+              <button
+                type="button"
                 onClick={onLogout}
                 className="h-11 px-3 rounded-xl bg-slate-800 hover:bg-[#DC2626] text-xs sm:text-sm font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
               >
@@ -1260,6 +1272,11 @@ export default function PosPage({ user, onLogout }) {
         submitting={submitting}
         onBack={() => setReviewOpen(false)}
         onConfirm={handleConfirmPlaceOrder}
+      />
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
       />
     </div>
   );
