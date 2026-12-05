@@ -370,11 +370,14 @@ export default function MenuScreen({
   const allItemsWithCategory = useMemo(
     () =>
       menu.categories.flatMap((category) =>
-        category.items.map((item) => ({
-          ...item,
-          _categoryName: category.name,
-          _categoryEmoji: getCategoryEmoji(category.name),
-        }))
+        category.items
+          // Items with no price set must not appear on the cashier menu
+          .filter((item) => (item.variants || []).some((v) => v.price != null))
+          .map((item) => ({
+            ...item,
+            _categoryName: category.name,
+            _categoryEmoji: getCategoryEmoji(category.name),
+          }))
       ),
     [menu.categories]
   );

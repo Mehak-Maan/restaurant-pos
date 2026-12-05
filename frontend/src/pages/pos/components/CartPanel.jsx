@@ -288,6 +288,9 @@ export default function CartPanel({
                       ))}
                     </div>
                   )}
+                  <p className="text-[11px] font-medium text-[var(--pos-muted)] pl-1">
+                    Roman Urdu ya English mein likho
+                  </p>
                 </div>
               </div>
             ))}
