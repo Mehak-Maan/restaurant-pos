@@ -22,6 +22,7 @@ import {
 import { api, getLocalDateString } from '../../api';
 import { ChangePasswordModal } from '../../components';
 import CartPanel from './components/CartPanel.jsx';
+import { loadHeldOrders, saveHeldOrders } from './heldOrdersStorage.js';
 import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
 import OrderConfirmModal from './components/OrderConfirmModal.jsx';
 import OrdersScreen from './components/OrdersScreen.jsx';
@@ -65,9 +66,14 @@ export default function PosPage({ user, onLogout }) {
   const [cart, setCart] = useState([]);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
-  // Held orders
-  const [heldOrders, setHeldOrders] = useState([]);
-  const [nextHoldNo, setNextHoldNo] = useState(1);
+  // Held orders (restored from localStorage so a reload keeps them)
+  const [restoredHoldState] = useState(() => loadHeldOrders(user));
+  const [heldOrders, setHeldOrders] = useState(restoredHoldState.heldOrders);
+  const [nextHoldNo, setNextHoldNo] = useState(restoredHoldState.nextHoldNo);
+
+  useEffect(() => {
+    saveHeldOrders(user, heldOrders, nextHoldNo);
+  }, [heldOrders, nextHoldNo, user]);
 
   // Live clock & today's sales total in header
   const [now, setNow] = useState(() => new Date());
