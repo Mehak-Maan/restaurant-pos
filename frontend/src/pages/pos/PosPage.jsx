@@ -16,8 +16,6 @@ import {
   TrendingUp,
   Undo2,
   UtensilsCrossed,
-  Volume2,
-  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -27,10 +25,7 @@ import CartPanel from './components/CartPanel.jsx';
 import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
 import OrderConfirmModal from './components/OrderConfirmModal.jsx';
 import OrdersScreen from './components/OrdersScreen.jsx';
-import { playOrderTing } from './sound.js';
 import { useTheme } from './useTheme.js';
-
-const MUTE_KEY = 'pos_muted';
 
 function formatPrice(amount) {
   return `Rs ${Number(amount).toLocaleString('en-PK')}`;
@@ -92,22 +87,12 @@ export default function PosPage({ user, onLogout }) {
     }
   }, []);
 
-  // Mute toggle remembered in localStorage
-  const [isMuted, setIsMuted] = useState(() => {
-    try {
-      return localStorage.getItem(MUTE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-
   // Order details state
   const [orderType, setOrderType] = useState('dine_in');
   const [tableNo, setTableNo] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [discountInput, setDiscountInput] = useState('0');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [cashReceived, setCashReceived] = useState('');
   const [validationError, setValidationError] = useState('');
@@ -145,18 +130,6 @@ export default function PosPage({ user, onLogout }) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
-
-  const toggleMute = useCallback(() => {
-    setIsMuted((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(MUTE_KEY, String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
   }, []);
 
   const showToast = useCallback((type, message, undoOrder = null) => {
@@ -353,7 +326,6 @@ export default function PosPage({ user, onLogout }) {
     setCustomerPhone('');
     setCustomerName('');
     setDeliveryAddress('');
-    setDiscountInput('0');
     setCashReceived('');
     setValidationError('');
   }, []);
@@ -391,7 +363,6 @@ export default function PosPage({ user, onLogout }) {
       customerPhone,
       customerName,
       deliveryAddress,
-      discountInput,
       paymentMethod,
       cashReceived,
     };
@@ -407,7 +378,6 @@ export default function PosPage({ user, onLogout }) {
     customerPhone,
     customerName,
     deliveryAddress,
-    discountInput,
     nextHoldNo,
     orderType,
     paymentMethod,
@@ -437,7 +407,6 @@ export default function PosPage({ user, onLogout }) {
             customerPhone,
             customerName,
             deliveryAddress,
-            discountInput,
             paymentMethod,
             cashReceived,
           });
@@ -452,7 +421,6 @@ export default function PosPage({ user, onLogout }) {
       setCustomerPhone(target.customerPhone);
       setCustomerName(target.customerName || '');
       setDeliveryAddress(target.deliveryAddress);
-      setDiscountInput(target.discountInput);
       setPaymentMethod(target.paymentMethod);
       setCashReceived(target.cashReceived);
       setValidationError('');
@@ -463,7 +431,6 @@ export default function PosPage({ user, onLogout }) {
       cashReceived,
       customerPhone,
       deliveryAddress,
-      discountInput,
       heldOrders,
       nextHoldNo,
       orderType,
@@ -588,19 +555,12 @@ export default function PosPage({ user, onLogout }) {
     [cart]
   );
 
-  const parsedDiscount = Number(discountInput);
-  const discountAmount =
-    Number.isFinite(parsedDiscount) && parsedDiscount > 0 ? parsedDiscount : 0;
-  const total = Math.max(0, subtotal - discountAmount);
+  const total = subtotal;
 
   const totalQty = useMemo(
     () => cart.reduce((sum, line) => sum + line.qty, 0),
     [cart]
   );
-
-  const isDiscountValid =
-    (discountInput === '' || (Number.isFinite(parsedDiscount) && parsedDiscount >= 0)) &&
-    discountAmount <= subtotal;
 
   const isOrderValid = useMemo(() => {
     if (cart.length === 0) return false;
@@ -611,9 +571,8 @@ export default function PosPage({ user, onLogout }) {
     ) {
       return false;
     }
-    if (!isDiscountValid) return false;
     return true;
-  }, [cart.length, customerPhone, deliveryAddress, isDiscountValid, orderType, tableNo]);
+  }, [cart.length, customerPhone, deliveryAddress, orderType, tableNo]);
 
   const validateBeforeReview = useCallback(() => {
     setValidationError('');
@@ -640,28 +599,13 @@ export default function PosPage({ user, onLogout }) {
         return false;
       }
     }
-    if (
-      discountInput !== '' &&
-      (!Number.isFinite(parsedDiscount) || parsedDiscount < 0)
-    ) {
-      setValidationError('Discount must be 0 or greater.');
-      return false;
-    }
-    if (discountAmount > subtotal) {
-      setValidationError('Discount cannot exceed subtotal.');
-      return false;
-    }
     return true;
   }, [
     cart.length,
     customerPhone,
     deliveryAddress,
-    discountAmount,
-    discountInput,
     isOffline,
     orderType,
-    parsedDiscount,
-    subtotal,
     tableNo,
   ]);
 
@@ -683,7 +627,7 @@ export default function PosPage({ user, onLogout }) {
             delivery_address: deliveryAddress.trim(),
           }
         : {}),
-      discount: discountAmount,
+      discount: 0,
       payment_method: paymentMethod,
       items: cart.map((line) => ({
         ...(line.type === 'deal'
@@ -701,10 +645,6 @@ export default function PosPage({ user, onLogout }) {
       setMobileCartOpen(false);
       setOrderSuccess(created);
       resetOrderForm();
-
-      if (!isMuted) {
-        playOrderTing();
-      }
 
       showToast(
         'success',
@@ -854,7 +794,6 @@ export default function PosPage({ user, onLogout }) {
   const cartPanelProps = {
     items: cart,
     subtotal,
-    discountAmount,
     total,
     orderType,
     onOrderTypeChange: handleOrderTypeChange,
@@ -876,11 +815,6 @@ export default function PosPage({ user, onLogout }) {
     deliveryAddress,
     onDeliveryAddressChange: (val) => {
       setDeliveryAddress(val);
-      setValidationError('');
-    },
-    discountInput,
-    onDiscountInputChange: (val) => {
-      setDiscountInput(val);
       setValidationError('');
     },
     paymentMethod,
@@ -985,20 +919,6 @@ export default function PosPage({ user, onLogout }) {
               <span>Failed Prints ({failedJobs.length})</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={isMuted ? 'Unmute order sound' : 'Mute order sound'}
-            title={isMuted ? 'Sound muted (click to enable)' : 'Sound on (click to mute)'}
-            className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
-          >
-            {isMuted ? (
-              <VolumeX className="w-5 h-5 text-slate-400" />
-            ) : (
-              <Volume2 className="w-5 h-5 text-emerald-400" />
-            )}
-          </button>
 
           <button
             type="button"
@@ -1289,7 +1209,6 @@ export default function PosPage({ user, onLogout }) {
         deliveryAddress={deliveryAddress}
         paymentMethod={paymentMethod}
         subtotal={subtotal}
-        discountAmount={discountAmount}
         total={total}
         cashReceived={cashReceived}
         submitting={submitting}

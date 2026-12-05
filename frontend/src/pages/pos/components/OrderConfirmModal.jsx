@@ -30,7 +30,6 @@ export default function OrderConfirmModal({
   deliveryAddress,
   paymentMethod,
   subtotal,
-  discountAmount,
   total,
   cashReceived,
   submitting,
@@ -164,12 +163,6 @@ export default function OrderConfirmModal({
                 {formatPrice(subtotal)}
               </span>
             </div>
-            {discountAmount > 0 && (
-              <div className="flex justify-between text-[#16A34A] dark:text-emerald-400">
-                <span>Discount</span>
-                <span className="font-semibold">− {formatPrice(discountAmount)}</span>
-              </div>
-            )}
             <div className="flex justify-between items-baseline text-lg font-extrabold text-[var(--pos-text)] pt-2 border-t border-[var(--pos-border)]">
               <span>Total (Preview)</span>
               <span className="text-2xl text-[#EA580C]">{formatPrice(total)}</span>

@@ -35,7 +35,6 @@ const QUICK_NOTES = ['No onion', 'Extra spicy', 'Less oil', 'Raita sep.'];
 export default function CartPanel({
   items,
   subtotal,
-  discountAmount,
   total,
   orderType,
   onOrderTypeChange,
@@ -47,8 +46,6 @@ export default function CartPanel({
   onCustomerNameChange,
   deliveryAddress,
   onDeliveryAddressChange,
-  discountInput,
-  onDiscountInputChange,
   paymentMethod,
   onPaymentMethodChange,
   cashReceived,
@@ -425,52 +422,6 @@ export default function CartPanel({
             </div>
           )}
 
-          {/* Discount with quick % / Rs pills */}
-          <div className="space-y-2">
-            <label
-              htmlFor="pos-discount"
-              className="block text-xs font-semibold text-[var(--pos-muted)]"
-            >
-              Discount (Rs)
-            </label>
-            <input
-              id="pos-discount"
-              type="number"
-              min="0"
-              step="1"
-              value={discountInput}
-              onChange={(e) => onDiscountInputChange(e.target.value)}
-              placeholder="0"
-              className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base font-semibold text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
-            />
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { label: '5%', amount: Math.round(subtotal * 0.05) },
-                { label: '10%', amount: Math.round(subtotal * 0.1) },
-                { label: 'Rs 100', amount: 100 },
-              ].map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  disabled={subtotal <= 0}
-                  onClick={() => onDiscountInputChange(String(preset.amount))}
-                  className="h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] hover:border-[#EA580C] disabled:opacity-45 text-xs font-bold text-[var(--pos-text)] cursor-pointer transition duration-150 active:scale-[0.98]"
-                >
-                  {preset.label}
-                </button>
-              ))}
-              {discountAmount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onDiscountInputChange('0')}
-                  className="h-11 px-3 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs font-bold text-[#DC2626] dark:text-red-300 cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-
           {/* Payment method segmented */}
           <div>
             <span className="block text-xs font-semibold text-[var(--pos-muted)] mb-1.5">
@@ -591,13 +542,6 @@ export default function CartPanel({
             {formatPrice(subtotal)}
           </span>
         </div>
-
-        {discountAmount > 0 && (
-          <div className="flex items-center justify-between text-sm text-[#16A34A] dark:text-emerald-400">
-            <span>Discount</span>
-            <span className="font-semibold">− {formatPrice(discountAmount)}</span>
-          </div>
-        )}
 
         <div className="flex items-baseline justify-between pt-1.5 border-t border-[var(--pos-border)]">
           <span className="text-base font-bold text-[var(--pos-text)]">Total</span>
