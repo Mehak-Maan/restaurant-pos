@@ -1,25 +1,1225 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  KeyRound,
+  LogOut,
+  Maximize2,
+  Minimize2,
+  Moon,
+  RotateCcw,
+  ShoppingBag,
+  Sun,
+  TrendingUp,
+  Undo2,
+  UtensilsCrossed,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { api, getLocalDateString } from '../../api';
+import { ChangePasswordModal } from '../../components';
+import CartPanel from './components/CartPanel.jsx';
+import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
+import OrderConfirmModal from './components/OrderConfirmModal.jsx';
+import OrdersScreen from './components/OrdersScreen.jsx';
+import { useTheme } from './useTheme.js';
 
-// OWNER: Rabia. Cashier screen. This is only a demo that mock data works. Replace it.
-export default function PosPage() {
+function formatPrice(amount) {
+  return `Rs ${Number(amount).toLocaleString('en-PK')}`;
+}
+
+function formatClock(date) {
+  return date.toLocaleString('en-PK', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getPrintStatusChip(status) {
+  if (status === 'printed') {
+    return 'bg-emerald-100 text-[#16A34A] border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800';
+  }
+  if (status === 'failed') {
+    return 'bg-red-100 text-[#DC2626] border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800';
+  }
+  return 'bg-amber-100 text-[#D97706] border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
+}
+
+// OWNER: Rabia. Cashier screen (/pos).
+export default function PosPage({ user, onLogout }) {
+  const { isDark, toggleTheme } = useTheme();
+  const [activeView, setActiveView] = useState('menu'); // 'menu' | 'orders'
   const [menu, setMenu] = useState(null);
+  const [orderHistory, setOrderHistory] = useState([]);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const searchInputRef = useRef(null);
+
+  const [cart, setCart] = useState([]);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+
+  // Held orders
+  const [heldOrders, setHeldOrders] = useState([]);
+  const [nextHoldNo, setNextHoldNo] = useState(1);
+
+  // Live clock & today's sales total in header
+  const [now, setNow] = useState(() => new Date());
+  const [todaySales, setTodaySales] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
-    api.getMenu().then(setMenu);
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  if (!menu) return <p className="p-4">Loading menu...</p>;
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  // Order details state
+  const [orderType, setOrderType] = useState('dine_in');
+  const [tableNo, setTableNo] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [cashReceived, setCashReceived] = useState('');
+  const [validationError, setValidationError] = useState('');
+
+  // Review & submission state
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [orderSuccess, setOrderSuccess] = useState(null);
+
+  // Printing, toast (with 10s undo) & offline state
+  const [failedJobs, setFailedJobs] = useState([]);
+  const [reprintingKey, setReprintingKey] = useState(null);
+  const [retryingJobId, setRetryingJobId] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+
+  // Backend only lets admins cancel orders
+  const isAdmin = api.getAuthUser()?.role === 'admin';
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const showToast = useCallback((type, message, undoOrder = null) => {
+    setToast({
+      id: Date.now(),
+      type,
+      message,
+      undoOrder,
+      undoSeconds: undoOrder ? 10 : null,
+    });
+  }, []);
+
+  // Auto-dismiss standard toast after 4s, or count down 10s for Undo toast
+  useEffect(() => {
+    if (!toast) return;
+
+    if (toast.undoOrder) {
+      if (toast.undoSeconds <= 0) {
+        setToast(null);
+        return;
+      }
+      const timer = setTimeout(() => {
+        setToast((prev) =>
+          prev && prev.id === toast.id
+            ? { ...prev, undoSeconds: prev.undoSeconds - 1 }
+            : prev
+        );
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const refreshOrdersAndSales = useCallback(async () => {
+    try {
+      const today = getLocalDateString();
+      const orders = await api.getOrders();
+      const list = Array.isArray(orders) ? orders : [];
+      setOrderHistory(list);
+      const totalSales = list
+        .filter((o) => o.order_date === today && o.status !== 'cancelled')
+        .reduce((sum, o) => sum + Number(o.total || 0), 0);
+      setTodaySales(totalSales);
+    } catch {
+      // Never block POS UI if summary fetch fails
+    }
+  }, []);
+
+  const refreshFailedJobs = useCallback(async () => {
+    try {
+      const jobs = await api.getFailedPrintJobs();
+      setFailedJobs(Array.isArray(jobs) ? jobs : []);
+    } catch {
+      // Never block POS UI if print-jobs polling fails
+    }
+  }, []);
+
+  const loadMenu = useCallback(() => {
+    setError('');
+    setMenu(null);
+    api
+      .getMenu()
+      .then(setMenu)
+      .catch((err) => setError(err.message || 'Failed to load menu'));
+  }, []);
+
+  useEffect(() => {
+    loadMenu();
+    refreshFailedJobs();
+    refreshOrdersAndSales();
+  }, [loadMenu, refreshFailedJobs, refreshOrdersAndSales]);
+
+  useEffect(() => {
+    if (!mobileCartOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileCartOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileCartOpen]);
+
+  // Poll newly placed order once if any print job is still pending
+  useEffect(() => {
+    if (!orderSuccess) return;
+    const jobs = orderSuccess.print_jobs || [];
+    const hasPending = jobs.some(
+      (j) => j.status === 'pending' || j.status === 'printing'
+    );
+    if (!hasPending) return;
+
+    const timer = setTimeout(async () => {
+      try {
+        const refreshed = await api.getOrder(orderSuccess.id);
+        setOrderSuccess((prev) =>
+          prev && prev.id === refreshed.id ? refreshed : prev
+        );
+      } catch {
+        // ignore
+      }
+      refreshFailedJobs();
+    }, 850);
+
+    return () => clearTimeout(timer);
+  }, [orderSuccess, refreshFailedJobs]);
+
+  const addOrIncrementLine = useCallback((newLine) => {
+    setValidationError('');
+    setCart((prev) => {
+      const existing = prev.find((line) => line.key === newLine.key);
+      if (existing) {
+        return prev.map((line) =>
+          line.key === newLine.key
+            ? {
+                ...line,
+                qty: line.qty + (newLine.qty || 1),
+                notes: newLine.notes || line.notes,
+              }
+            : line
+        );
+      }
+      return [...prev, newLine];
+    });
+  }, []);
+
+  const handleSelectVariant = useCallback(
+    (item, variant) => {
+      addOrIncrementLine({
+        key: `variant:${variant.id}`,
+        type: 'variant',
+        variant_id: variant.id,
+        deal_id: null,
+        name_en: item.name_en,
+        name_ur: item.name_ur,
+        variant_name: variant.variant_name,
+        unit_price: Number(variant.price),
+        qty: 1,
+        notes: '',
+      });
+    },
+    [addOrIncrementLine]
+  );
+
+  const handleSelectDeal = useCallback(
+    (deal) => {
+      addOrIncrementLine({
+        key: `deal:${deal.id}`,
+        type: 'deal',
+        variant_id: null,
+        deal_id: deal.id,
+        name_en: deal.name,
+        name_ur: deal.name_ur,
+        variant_name: null,
+        unit_price: Number(deal.price),
+        qty: 1,
+        notes: '',
+      });
+    },
+    [addOrIncrementLine]
+  );
+
+  const handleIncrement = useCallback((key) => {
+    setCart((prev) =>
+      prev.map((line) =>
+        line.key === key ? { ...line, qty: line.qty + 1 } : line
+      )
+    );
+  }, []);
+
+  const handleDecrement = useCallback((key) => {
+    setCart((prev) =>
+      prev
+        .map((line) =>
+          line.key === key ? { ...line, qty: line.qty - 1 } : line
+        )
+        .filter((line) => line.qty > 0)
+    );
+  }, []);
+
+  const handleRemove = useCallback((key) => {
+    setCart((prev) => prev.filter((line) => line.key !== key));
+  }, []);
+
+  const handleUpdateNotes = useCallback((key, notes) => {
+    setCart((prev) =>
+      prev.map((line) => (line.key === key ? { ...line, notes } : line))
+    );
+  }, []);
+
+  const resetOrderForm = useCallback(() => {
+    setCart([]);
+    setTableNo('');
+    setCustomerPhone('');
+    setCustomerName('');
+    setDeliveryAddress('');
+    setCashReceived('');
+    setValidationError('');
+  }, []);
+
+  const handleClearCart = useCallback(() => {
+    setCart([]);
+    setCashReceived('');
+    setValidationError('');
+  }, []);
+
+  const handleOrderTypeChange = useCallback((nextType) => {
+    setOrderType(nextType);
+    setValidationError('');
+  }, []);
+
+  // Hold / Restore / Discard orders
+  const handleHoldOrder = useCallback(() => {
+    if (cart.length === 0) return;
+
+    const label =
+      orderType === 'dine_in' && tableNo.trim()
+        ? `Table ${tableNo.trim()}`
+        : orderType === 'dine_in'
+        ? `Hold #${nextHoldNo}`
+        : orderType === 'takeaway'
+        ? `Takeaway #${nextHoldNo}`
+        : `Delivery #${nextHoldNo}`;
+
+    const snapshot = {
+      id: Date.now(),
+      label,
+      items: cart.map((line) => ({ ...line })),
+      orderType,
+      tableNo,
+      customerPhone,
+      customerName,
+      deliveryAddress,
+      paymentMethod,
+      cashReceived,
+    };
+
+    setHeldOrders((prev) => [...prev, snapshot]);
+    setNextHoldNo((n) => n + 1);
+    resetOrderForm();
+    setMobileCartOpen(false);
+    showToast('success', `Order placed on hold (${label})`);
+  }, [
+    cart,
+    cashReceived,
+    customerPhone,
+    customerName,
+    deliveryAddress,
+    nextHoldNo,
+    orderType,
+    paymentMethod,
+    resetOrderForm,
+    showToast,
+    tableNo,
+  ]);
+
+  const handleRestoreHeldOrder = useCallback(
+    (heldId) => {
+      const target = heldOrders.find((h) => h.id === heldId);
+      if (!target) return;
+
+      setHeldOrders((prev) => {
+        const remaining = prev.filter((h) => h.id !== heldId);
+        if (cart.length > 0) {
+          const swapLabel =
+            orderType === 'dine_in' && tableNo.trim()
+              ? `Table ${tableNo.trim()}`
+              : `Hold #${nextHoldNo}`;
+          remaining.push({
+            id: Date.now(),
+            label: swapLabel,
+            items: cart.map((line) => ({ ...line })),
+            orderType,
+            tableNo,
+            customerPhone,
+            customerName,
+            deliveryAddress,
+            paymentMethod,
+            cashReceived,
+          });
+          setNextHoldNo((n) => n + 1);
+        }
+        return remaining;
+      });
+
+      setCart(target.items.map((line) => ({ ...line })));
+      setOrderType(target.orderType);
+      setTableNo(target.tableNo);
+      setCustomerPhone(target.customerPhone);
+      setCustomerName(target.customerName || '');
+      setDeliveryAddress(target.deliveryAddress);
+      setPaymentMethod(target.paymentMethod);
+      setCashReceived(target.cashReceived);
+      setValidationError('');
+      showToast('success', `Restored ${target.label}`);
+    },
+    [
+      cart,
+      cashReceived,
+      customerPhone,
+      deliveryAddress,
+      heldOrders,
+      nextHoldNo,
+      orderType,
+      customerName,
+      paymentMethod,
+      showToast,
+      tableNo,
+    ]
+  );
+
+  const handleDiscardHeldOrder = useCallback((heldId) => {
+    setHeldOrders((prev) => prev.filter((h) => h.id !== heldId));
+  }, []);
+
+  // Repeat order: copy items from past order into current cart
+  const handleRepeatOrder = useCallback(
+    (pastOrder) => {
+      if (!menu || !pastOrder?.items?.length) {
+        showToast('error', 'No items found in this order to repeat');
+        return;
+      }
+
+      const variantsById = new Map();
+      const variantsByName = new Map();
+      for (const cat of menu.categories) {
+        for (const item of cat.items) {
+          for (const variant of item.variants) {
+            const entry = { item, variant };
+            variantsById.set(variant.id, entry);
+            variantsByName.set(
+              `${item.name_en.toLowerCase()}::${variant.variant_name.toLowerCase()}`,
+              entry
+            );
+          }
+        }
+      }
+
+      const dealsById = new Map();
+      const dealsByName = new Map();
+      for (const deal of menu.deals) {
+        dealsById.set(deal.id, deal);
+        dealsByName.set(deal.name.toLowerCase(), deal);
+      }
+
+      let copiedCount = 0;
+      let skippedCount = 0;
+
+      for (const line of pastOrder.items) {
+        const qty = Math.max(1, Number(line.qty) || 1);
+        const notes = line.notes || '';
+
+        if (line.deal_id || (!line.variant_id && line.item_name)) {
+          const deal =
+            (line.deal_id ? dealsById.get(line.deal_id) : null) ||
+            dealsByName.get((line.item_name || '').toLowerCase());
+          if (deal && deal.is_available !== false) {
+            addOrIncrementLine({
+              key: `deal:${deal.id}`,
+              type: 'deal',
+              variant_id: null,
+              deal_id: deal.id,
+              name_en: deal.name,
+              name_ur: deal.name_ur,
+              variant_name: null,
+              unit_price: Number(deal.price),
+              qty,
+              notes,
+            });
+            copiedCount += qty;
+            continue;
+          }
+        }
+
+        const matched =
+          (line.variant_id ? variantsById.get(line.variant_id) : null) ||
+          variantsByName.get(
+            `${(line.item_name || '').toLowerCase()}::${(
+              line.variant_name || ''
+            ).toLowerCase()}`
+          );
+
+        if (
+          matched &&
+          matched.item.is_available !== false &&
+          matched.variant.is_available !== false
+        ) {
+          addOrIncrementLine({
+            key: `variant:${matched.variant.id}`,
+            type: 'variant',
+            variant_id: matched.variant.id,
+            deal_id: null,
+            name_en: matched.item.name_en,
+            name_ur: matched.item.name_ur,
+            variant_name: matched.variant.variant_name,
+            unit_price: Number(matched.variant.price),
+            qty,
+            notes,
+          });
+          copiedCount += qty;
+        } else {
+          skippedCount += 1;
+        }
+      }
+
+      if (copiedCount === 0) {
+        showToast('error', 'Items from this order are currently unavailable');
+        return;
+      }
+
+      setActiveView('menu');
+      const msg =
+        skippedCount > 0
+          ? `Added ${copiedCount} items from Order #${pastOrder.order_no} (${skippedCount} unavailable skipped)`
+          : `Added ${copiedCount} items from Order #${pastOrder.order_no} to cart`;
+      showToast('success', msg);
+    },
+    [addOrIncrementLine, menu, showToast]
+  );
+
+  const subtotal = useMemo(
+    () => cart.reduce((sum, line) => sum + line.unit_price * line.qty, 0),
+    [cart]
+  );
+
+  const total = subtotal;
+
+  const totalQty = useMemo(
+    () => cart.reduce((sum, line) => sum + line.qty, 0),
+    [cart]
+  );
+
+  const isOrderValid = useMemo(() => {
+    if (cart.length === 0) return false;
+    if (orderType === 'dine_in' && !tableNo.trim()) return false;
+    if (
+      orderType === 'delivery' &&
+      (!customerPhone.trim() || !deliveryAddress.trim())
+    ) {
+      return false;
+    }
+    return true;
+  }, [cart.length, customerPhone, deliveryAddress, orderType, tableNo]);
+
+  const validateBeforeReview = useCallback(() => {
+    setValidationError('');
+
+    if (isOffline) {
+      setValidationError('You are offline. Reconnect before placing an order.');
+      return false;
+    }
+    if (cart.length === 0) {
+      setValidationError('Cart is empty. Add at least one item or deal.');
+      return false;
+    }
+    if (orderType === 'dine_in' && !tableNo.trim()) {
+      setValidationError('Table number is required for dine-in orders.');
+      return false;
+    }
+    if (orderType === 'delivery') {
+      if (!customerPhone.trim()) {
+        setValidationError('Customer phone is required for delivery orders.');
+        return false;
+      }
+      if (!deliveryAddress.trim()) {
+        setValidationError('Delivery address is required for delivery orders.');
+        return false;
+      }
+    }
+    return true;
+  }, [
+    cart.length,
+    customerPhone,
+    deliveryAddress,
+    isOffline,
+    orderType,
+    tableNo,
+  ]);
+
+  const handleStartOrderReview = useCallback(() => {
+    if (!validateBeforeReview()) return;
+    setReviewOpen(true);
+  }, [validateBeforeReview]);
+
+  const handleConfirmPlaceOrder = async () => {
+    if (!validateBeforeReview()) return;
+
+    const payload = {
+      order_type: orderType,
+      table_no: orderType === 'dine_in' ? tableNo.trim() : null,
+      ...(orderType === 'delivery'
+        ? {
+            customer_name: customerName.trim() || null,
+            customer_phone: customerPhone.trim(),
+            delivery_address: deliveryAddress.trim(),
+          }
+        : {}),
+      discount: 0,
+      payment_method: paymentMethod,
+      items: cart.map((line) => ({
+        ...(line.type === 'deal'
+          ? { deal_id: line.deal_id }
+          : { variant_id: line.variant_id }),
+        qty: line.qty,
+        notes: line.notes.trim() || null,
+      })),
+    };
+
+    try {
+      setSubmitting(true);
+      const created = await api.createOrder(payload);
+      setReviewOpen(false);
+      setMobileCartOpen(false);
+      setOrderSuccess(created);
+      resetOrderForm();
+
+      showToast(
+        'success',
+        `Order #${created.order_no} placed (${formatPrice(created.total)})`,
+        {
+          id: created.id,
+          order_no: created.order_no,
+          total: created.total,
+        }
+      );
+
+      refreshFailedJobs();
+      refreshOrdersAndSales();
+    } catch (err) {
+      const msg = err.message || 'Failed to place order';
+      setValidationError(msg);
+      showToast('error', msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUndoOrder = async () => {
+    if (!toast?.undoOrder || undoBusy) return;
+    const { id, order_no } = toast.undoOrder;
+
+    if (!isAdmin) {
+      showToast('error', 'Only admin can cancel orders');
+      return;
+    }
+
+    try {
+      setUndoBusy(true);
+      await api.updateOrderStatus(id, 'cancelled');
+      if (orderSuccess && Number(orderSuccess.id) === Number(id)) {
+        setOrderSuccess(null);
+      }
+      refreshOrdersAndSales();
+      showToast('success', `Order #${order_no} cancelled (undone)`);
+    } catch (err) {
+      showToast('error', err.message || 'Could not undo order');
+    } finally {
+      setUndoBusy(false);
+    }
+  };
+
+  // Desktop keyboard shortcuts: '/' focuses search, 'Esc' clears search, 'Ctrl+Enter' opens review
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (reviewOpen || mobileCartOpen || changePasswordOpen) return;
+
+      const target = e.target;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key === '/' && !isTyping && activeView === 'menu') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (e.key === 'Escape' && activeView === 'menu' && search) {
+        e.preventDefault();
+        setSearch('');
+        return;
+      }
+
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key === 'Enter' &&
+        activeView === 'menu' &&
+        isOrderValid &&
+        !isOffline &&
+        !submitting
+      ) {
+        e.preventDefault();
+        handleStartOrderReview();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    activeView,
+    changePasswordOpen,
+    handleStartOrderReview,
+    isOffline,
+    isOrderValid,
+    mobileCartOpen,
+    reviewOpen,
+    search,
+    submitting,
+  ]);
+
+  const handleReprint = useCallback(
+    async (orderId, orderNo, printer) => {
+      const key = `${orderId}:${printer}`;
+      const label = printer === 'cashier' ? 'Receipt' : 'Kitchen ticket';
+      try {
+        setReprintingKey(key);
+        await api.reprintOrder(orderId, printer);
+        showToast('success', `${label} reprinted for Order #${orderNo}`);
+      } catch (err) {
+        showToast(
+          'error',
+          `Order #${orderNo} ${label.toLowerCase()} failed: ${
+            err.message || 'Printer error'
+          }`
+        );
+      } finally {
+        setReprintingKey(null);
+        refreshFailedJobs();
+      }
+    },
+    [refreshFailedJobs, showToast]
+  );
+
+  const handleRetryPrintJob = useCallback(
+    async (jobId) => {
+      try {
+        setRetryingJobId(jobId);
+        const retried = await api.retryPrintJob(jobId);
+        showToast(
+          'success',
+          `Print succeeded for Order #${retried.order_no ?? retried.order_id} (${retried.printer})`
+        );
+        if (orderSuccess && Number(orderSuccess.id) === Number(retried.order_id)) {
+          api
+            .getOrder(orderSuccess.id)
+            .then(setOrderSuccess)
+            .catch(() => {});
+        }
+      } catch (err) {
+        showToast('error', `Retry failed: ${err.message || 'Printer error'}`);
+      } finally {
+        setRetryingJobId(null);
+        refreshFailedJobs();
+      }
+    },
+    [orderSuccess, refreshFailedJobs, showToast]
+  );
+
+  const cartPanelProps = {
+    items: cart,
+    subtotal,
+    total,
+    orderType,
+    onOrderTypeChange: handleOrderTypeChange,
+    tableNo,
+    onTableNoChange: (val) => {
+      setTableNo(val);
+      setValidationError('');
+    },
+    customerPhone,
+    onCustomerPhoneChange: (val) => {
+      setCustomerPhone(val);
+      setValidationError('');
+    },
+    customerName,
+    onCustomerNameChange: (val) => {
+      setCustomerName(val);
+      setValidationError('');
+    },
+    deliveryAddress,
+    onDeliveryAddressChange: (val) => {
+      setDeliveryAddress(val);
+      setValidationError('');
+    },
+    paymentMethod,
+    onPaymentMethodChange: setPaymentMethod,
+    cashReceived,
+    onCashReceivedChange: setCashReceived,
+    heldOrders,
+    onHoldOrder: handleHoldOrder,
+    onRestoreHeldOrder: handleRestoreHeldOrder,
+    onDiscardHeldOrder: handleDiscardHeldOrder,
+    validationError,
+    isOrderValid,
+    submitting,
+    isOffline,
+    onPlaceOrder: handleStartOrderReview,
+    onIncrement: handleIncrement,
+    onDecrement: handleDecrement,
+    onRemove: handleRemove,
+    onUpdateNotes: handleUpdateNotes,
+    onClear: handleClearCart,
+  };
+
+  const successSlipStatuses = useMemo(() => {
+    if (!orderSuccess?.print_jobs) return [];
+    const map = new Map();
+    for (const job of orderSuccess.print_jobs) {
+      if (!map.has(job.printer)) map.set(job.printer, job);
+    }
+    return ['cashier', 'kitchen']
+      .map((printer) => map.get(printer))
+      .filter(Boolean);
+  }, [orderSuccess]);
+
+  const hasSuccessPrintFailure = successSlipStatuses.some(
+    (j) => j.status === 'failed'
+  );
+
 
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-bold">Cashier screen</h1>
-      <p className="text-gray-600">{menu.categories.length} categories, {menu.deals.length} deals</p>
-      <ul className="mt-4 list-disc pl-6">
-        {menu.categories.map((c) => (
-          <li key={c.id}>{c.name} ({c.items.length} items)</li>
-        ))}
-      </ul>
+    <div className="min-h-screen md:h-screen md:overflow-hidden overflow-x-hidden flex flex-col bg-[var(--pos-bg)] text-[var(--pos-text)] transition-colors duration-150">
+      {/* Dark Slate Header (#0F172A) */}
+      <header className="bg-[#0F172A] text-white px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0 border-b border-slate-800">
+        <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#EA580C] text-white flex items-center justify-center text-sm font-extrabold shadow-sm">
+              KD
+            </div>
+            <div>
+              <h1 className="text-base sm:text-lg font-bold leading-tight tracking-tight">
+                Khan Dera POS
+              </h1>
+              <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>{formatClock(now)}</span>
+              </p>
+            </div>
+          </div>
+
+          <nav className="flex items-center gap-1 bg-slate-800/90 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setActiveView('menu')}
+              className={`h-11 px-3.5 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer ${
+                activeView === 'menu'
+                  ? 'bg-[#EA580C] text-white shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <UtensilsCrossed className="w-4 h-4 shrink-0" />
+              <span>Menu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('orders')}
+              className={`h-11 px-3.5 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer ${
+                activeView === 'orders'
+                  ? 'bg-[#EA580C] text-white shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>Today&apos;s Orders</span>
+            </button>
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="hidden lg:flex items-center gap-1.5 bg-slate-800/90 border border-slate-700 px-3 h-11 rounded-xl text-xs font-semibold">
+            <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="text-slate-400">Today:</span>
+            <span className="text-white font-bold">{formatPrice(todaySales)}</span>
+          </div>
+
+          {failedJobs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveView('orders')}
+              className="min-h-[44px] text-xs sm:text-sm bg-[#DC2626] hover:bg-red-700 text-white px-3.5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer animate-pulse shadow-sm transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              title="View and retry failed print jobs"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>Failed Prints ({failedJobs.length})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
+          >
+            {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen terminal mode'}
+            className="hidden sm:flex w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 items-center justify-center transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+          </button>
+
+          {user && (
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-700">
+              <div className="text-right leading-tight">
+                <p className="text-xs sm:text-sm font-semibold text-white">
+                  {user.name || user.username}
+                </p>
+                <p className="text-[11px] uppercase tracking-wider text-orange-400 font-bold">
+                  {user.role}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChangePasswordOpen(true)}
+                title="Change my password"
+                aria-label="Change my password"
+                className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="h-11 px-3 rounded-xl bg-slate-800 hover:bg-[#DC2626] text-xs sm:text-sm font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Offline banner */}
+      {isOffline && (
+        <div
+          role="alert"
+          className="bg-[#DC2626] text-white px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-semibold flex items-center gap-2 shrink-0"
+        >
+          <WifiOff className="w-4 h-4 shrink-0" />
+          <span>
+            You are offline — check your network connection. Placing orders is disabled until back online.
+          </span>
+        </div>
+      )}
+
+      {/* Toast notification (with 10s Undo when an order was just placed) */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed top-16 right-4 left-4 sm:left-auto z-50 sm:max-w-md rounded-2xl px-4 py-3 shadow-xl border flex items-center justify-between gap-3 transition duration-150 ${
+            toast.type === 'error'
+              ? 'bg-[#DC2626] text-white border-red-700'
+              : 'bg-[#0F172A] text-white border-slate-700'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {toast.type === 'error' ? (
+              <AlertCircle className="w-5 h-5 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            )}
+            <span className="text-xs sm:text-sm font-semibold break-words">
+              {toast.message}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {toast.undoOrder && isAdmin && (
+              <button
+                type="button"
+                disabled={undoBusy}
+                onClick={handleUndoOrder}
+                className="h-11 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition duration-150 active:scale-[0.98]"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>{undoBusy ? 'Undoing...' : `Undo (${toast.undoSeconds}s)`}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="w-11 h-11 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              aria-label="Dismiss notification"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Live print status bar for newly placed order */}
+      {orderSuccess && (
+        <div
+          role="status"
+          className={`px-4 sm:px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+            hasSuccessPrintFailure
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-200'
+              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <p className="text-sm font-bold">
+              Order #{orderSuccess.order_no} · {formatPrice(orderSuccess.total)}
+            </p>
+
+            {successSlipStatuses.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {successSlipStatuses.map((job) => (
+                  <span
+                    key={job.id}
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full border capitalize ${getPrintStatusChip(
+                      job.status
+                    )}`}
+                  >
+                    {job.printer}: {job.status}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {hasSuccessPrintFailure && (
+              <span className="text-xs font-semibold text-[#DC2626] dark:text-red-300">
+                Slip failed to print — retry or check Failed Prints
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {successSlipStatuses
+              .filter((j) => j.status === 'failed')
+              .map((job) => (
+                <button
+                  key={job.id}
+                  type="button"
+                  disabled={retryingJobId === job.id}
+                  onClick={() => handleRetryPrintJob(job.id)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-[#DC2626] hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer capitalize transition duration-150 active:scale-[0.98]"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>
+                    {retryingJobId === job.id
+                      ? 'Retrying...'
+                      : `Retry ${job.printer}`}
+                  </span>
+                </button>
+              ))}
+            <button
+              type="button"
+              onClick={() => setActiveView('orders')}
+              className="min-h-[44px] px-3.5 rounded-xl bg-[var(--pos-card)] border border-[var(--pos-border)] hover:border-[#EA580C] text-[var(--pos-text)] text-xs sm:text-sm font-semibold cursor-pointer transition duration-150 active:scale-[0.98]"
+            >
+              View Orders
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderSuccess(null)}
+              className="w-11 h-11 flex items-center justify-center rounded-xl bg-[var(--pos-card)]/80 hover:bg-[var(--pos-card)] text-[var(--pos-text)] cursor-pointer transition duration-150"
+              aria-label="Dismiss order confirmation"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeView === 'orders' ? (
+        <main className="flex-1 flex flex-col min-h-0">
+          <OrdersScreen
+            failedJobs={failedJobs}
+            onRetryPrintJob={handleRetryPrintJob}
+            retryingJobId={retryingJobId}
+            onReprint={handleReprint}
+            onRepeatOrder={handleRepeatOrder}
+            onShowToast={showToast}
+            reprintingKey={reprintingKey}
+            onRefreshFailedJobs={refreshFailedJobs}
+            onOrdersSummaryChange={refreshOrdersAndSales}
+          />
+        </main>
+      ) : (
+        <>
+          <main className="flex-1 flex flex-col md:flex-row min-h-0">
+            {/* Left categories + center menu grid */}
+            <div className="flex-1 flex flex-col min-w-0 min-h-0">
+              {error ? (
+                <div className="m-4 p-4 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-[#DC2626] dark:text-red-300 flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium">{error}</span>
+                  <button
+                    type="button"
+                    onClick={loadMenu}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#DC2626] text-white text-sm font-semibold hover:bg-red-700 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : !menu ? (
+                <MenuSkeleton />
+              ) : (
+                <MenuScreen
+                  menu={menu}
+                  orders={orderHistory}
+                  cart={cart}
+                  search={search}
+                  onSearchChange={setSearch}
+                  searchInputRef={searchInputRef}
+                  onSelectVariant={handleSelectVariant}
+                  onSelectDeal={handleSelectDeal}
+                />
+              )}
+            </div>
+
+            {/* Desktop / tablet fixed right cart panel (~380px) */}
+            <aside className="hidden md:flex md:w-[340px] lg:w-[380px] shrink-0 border-l border-[var(--pos-border)] flex-col min-h-0">
+              <CartPanel {...cartPanelProps} />
+            </aside>
+          </main>
+
+          {/* Phone sticky bottom bar */}
+          <div className="md:hidden fixed inset-x-0 bottom-0 z-30 bg-[var(--pos-card)] border-t border-[var(--pos-border)] px-4 py-3 shadow-[0_-4px_16px_rgba(15,23,42,0.12)]">
+            <button
+              type="button"
+              onClick={() => setMobileCartOpen(true)}
+              className="w-full h-12 px-5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] active:scale-[0.98] text-white font-bold text-sm shadow-md shadow-orange-600/20 flex items-center justify-center gap-2 cursor-pointer transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>
+                View cart ({totalQty} {totalQty === 1 ? 'item' : 'items'} - {formatPrice(total)})
+              </span>
+              {heldOrders.length > 0 && (
+                <span className="ml-1 text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">
+                  {heldOrders.length} held
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Phone bottom sheet cart */}
+          {mobileCartOpen && (
+            <div
+              className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-slate-950/55 backdrop-blur-[2px] animate-pos-fade"
+              onClick={() => setMobileCartOpen(false)}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Shopping cart"
+            >
+              <div
+                className="w-full h-[85vh] rounded-t-2xl overflow-hidden shadow-2xl bg-[var(--pos-card)] animate-pos-sheet"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <CartPanel
+                  {...cartPanelProps}
+                  onCloseMobile={() => setMobileCartOpen(false)}
+                />
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Review before placing modal */}
+      <OrderConfirmModal
+        open={reviewOpen}
+        items={cart}
+        orderType={orderType}
+        tableNo={tableNo}
+        customerPhone={customerPhone}
+        deliveryAddress={deliveryAddress}
+        paymentMethod={paymentMethod}
+        subtotal={subtotal}
+        total={total}
+        cashReceived={cashReceived}
+        submitting={submitting}
+        onBack={() => setReviewOpen(false)}
+        onConfirm={handleConfirmPlaceOrder}
+      />
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
     </div>
   );
 }

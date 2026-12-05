@@ -1,0 +1,502 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, RotateCcw } from 'lucide-react';
+import { api } from '../../api';
+import {
+  Badge,
+  Button,
+  Card,
+  ErrorBanner,
+  LoadingSkeleton,
+  Modal,
+  PageHeader,
+  Select,
+  Table,
+  formatOrderType,
+  formatRs,
+} from '../../components';
+
+function statusBadgeTone(status) {
+  if (status === 'completed') return 'success';
+  if (status === 'cancelled') return 'danger';
+  return 'warning';
+}
+
+function statusLabel(status) {
+  if (status === 'completed') return 'Completed';
+  if (status === 'cancelled') return 'Cancelled';
+  return 'Pending';
+}
+
+export default function SalesHistoryPage() {
+  const [orders, setOrders] = useState([]);
+  const [cashiers, setCashiers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState('');
+  const [cashierFilter, setCashierFilter] = useState('');
+
+  const [selectedOrder, setSelectedOrder] = useState(null);
+
+  useEffect(() => {
+    api
+      .getUsers()
+      .then((list) => setCashiers(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
+
+  const loadOrders = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const list = await api.getOrders({
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        status: statusFilter || undefined,
+        type: typeFilter || undefined,
+        payment_method: paymentFilter || undefined,
+        cashier_id: cashierFilter || undefined,
+      });
+      setOrders(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setError(err.message || 'Failed to load sales history');
+    } finally {
+      setLoading(false);
+    }
+  }, [fromDate, toDate, statusFilter, typeFilter, paymentFilter, cashierFilter]);
+
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders]);
+
+  const summary = useMemo(() => {
+    const active = orders.filter((o) => o.status !== 'cancelled');
+    const cancelledCount = orders.length - active.length;
+    const totalSales = active.reduce((s, o) => s + Number(o.total || 0), 0);
+    const totalDiscount = active.reduce((s, o) => s + Number(o.discount || 0), 0);
+    return {
+      totalCount: orders.length,
+      activeCount: active.length,
+      cancelledCount,
+      totalSales,
+      totalDiscount,
+    };
+  }, [orders]);
+
+  const resetFilters = () => {
+    setFromDate('');
+    setToDate('');
+    setStatusFilter('');
+    setTypeFilter('');
+    setPaymentFilter('');
+    setCashierFilter('');
+  };
+
+  if (loading && orders.length === 0) {
+    return (
+      <div>
+        <PageHeader
+          title="Sales History"
+          subtitle="Filter past orders and view itemized receipts"
+        />
+        <LoadingSkeleton rows={6} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Sales History"
+        subtitle="Filter orders by date range, status, order type, and payment method"
+        actions={
+          <Button variant="secondary" onClick={resetFilters}>
+            <RotateCcw className="w-4 h-4" />
+            Reset Filters
+          </Button>
+        }
+      />
+
+      <ErrorBanner message={error} onRetry={loadOrders} />
+
+      {/* Filters */}
+      <Card bodyClassName="p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+          <div>
+            <label
+              htmlFor="sales-from"
+              className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+            >
+              From Date
+            </label>
+            <input
+              id="sales-from"
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="w-full h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm text-[var(--pos-text)]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="sales-to"
+              className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+            >
+              To Date
+            </label>
+            <input
+              id="sales-to"
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="w-full h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm text-[var(--pos-text)]"
+            />
+          </div>
+          <Select
+            id="sales-status"
+            label="Status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">All Statuses</option>
+            <option value="placed">Pending / Placed</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </Select>
+          <Select
+            id="sales-type"
+            label="Order Type"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+          >
+            <option value="">All Types</option>
+            <option value="dine_in">Dine-in</option>
+            <option value="takeaway">Takeaway</option>
+            <option value="delivery">Delivery</option>
+          </Select>
+          <Select
+            id="sales-payment"
+            label="Payment"
+            value={paymentFilter}
+            onChange={(e) => setPaymentFilter(e.target.value)}
+          >
+            <option value="">All Payments</option>
+            <option value="cash">Cash</option>
+            <option value="card">Card</option>
+            <option value="online">Online</option>
+            <option value="unpaid">Unpaid</option>
+          </Select>
+          <Select
+            id="sales-cashier"
+            label="Cashier"
+            value={cashierFilter}
+            onChange={(e) => setCashierFilter(e.target.value)}
+          >
+            <option value="">All Cashiers</option>
+            {cashiers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.role})
+              </option>
+            ))}
+          </Select>
+        </div>
+      </Card>
+
+      {/* Filtered Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] p-4 shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
+            Filtered Total Sales
+          </p>
+          <p className="text-2xl font-extrabold text-[#EA580C] mt-1">
+            {formatRs(summary.totalSales)}
+          </p>
+          <p className="text-xs text-[var(--pos-muted)] mt-0.5">
+            Cancelled orders excluded
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] p-4 shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
+            Orders Count
+          </p>
+          <p className="text-2xl font-extrabold text-[var(--pos-text)] mt-1">
+            {summary.activeCount} active
+          </p>
+          <p className="text-xs text-[var(--pos-muted)] mt-0.5">
+            {summary.cancelledCount} cancelled · {summary.totalCount} total
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] p-4 shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
+            Total Discounts Given
+          </p>
+          <p className="text-2xl font-extrabold text-[var(--pos-text)] mt-1">
+            {formatRs(summary.totalDiscount)}
+          </p>
+          <p className="text-xs text-[var(--pos-muted)] mt-0.5">
+            Across active orders in range
+          </p>
+        </div>
+      </div>
+
+      {/* Orders Table */}
+      <Table
+        columns={[
+          {
+            key: 'order_no',
+            label: 'Order',
+            nowrap: true,
+            render: (row) => (
+              <span className="font-extrabold">#{row.order_no}</span>
+            ),
+          },
+          { key: 'order_date', label: 'Date', nowrap: true },
+          {
+            key: 'cashier_name',
+            label: 'Cashier',
+            nowrap: true,
+            render: (row) => row.cashier_name || '-',
+          },
+          {
+            key: 'order_type',
+            label: 'Type / Customer',
+            render: (row) => (
+              <div>
+                <p className="font-semibold">
+                  {formatOrderType(row.order_type)}
+                  {row.table_no ? ` · Table ${row.table_no}` : ''}
+                </p>
+                {(row.customer_name || row.customer_phone) && (
+                  <p className="text-xs text-[var(--pos-muted)]">
+                    {[row.customer_name, row.customer_phone]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'items',
+            label: 'Items',
+            nowrap: true,
+            render: (row) => {
+              const count = (row.items || []).reduce(
+                (s, it) => s + Number(it.qty || 0),
+                0
+              );
+              return `${count} ${count === 1 ? 'item' : 'items'}`;
+            },
+          },
+          {
+            key: 'payment_status',
+            label: 'Payment',
+            nowrap: true,
+            render: (row) => (
+              <Badge tone={row.payment_status === 'paid' ? 'success' : 'warning'}>
+                {row.payment_status === 'paid'
+                  ? `Paid (${(row.payment_method || 'cash').toUpperCase()})`
+                  : 'Unpaid'}
+              </Badge>
+            ),
+          },
+          {
+            key: 'status',
+            label: 'Status',
+            nowrap: true,
+            render: (row) => (
+              <Badge tone={statusBadgeTone(row.status)}>
+                {statusLabel(row.status)}
+              </Badge>
+            ),
+          },
+          {
+            key: 'total',
+            label: 'Total',
+            align: 'right',
+            nowrap: true,
+            render: (row) => (
+              <span className="font-extrabold text-[#EA580C]">
+                {formatRs(row.total)}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            label: '',
+            align: 'right',
+            nowrap: true,
+            render: (row) => (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedOrder(row);
+                }}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Details
+              </Button>
+            ),
+          },
+        ]}
+        data={orders}
+        emptyTitle="No matching orders"
+        emptyDescription="Adjust or reset the filters above to see more orders."
+        onRowClick={(row) => setSelectedOrder(row)}
+      />
+
+      {/* Order Detail Modal */}
+      <Modal
+        open={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        title={selectedOrder ? `Order #${selectedOrder.order_no}` : 'Order Detail'}
+        subtitle={
+          selectedOrder
+            ? `${selectedOrder.order_date} · ${formatOrderType(
+                selectedOrder.order_type
+              )}${selectedOrder.table_no ? ` (Table ${selectedOrder.table_no})` : ''}`
+            : ''
+        }
+        size="md"
+        footer={
+          <Button variant="secondary" onClick={() => setSelectedOrder(null)}>
+            Close
+          </Button>
+        }
+      >
+        {selectedOrder && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={statusBadgeTone(selectedOrder.status)}>
+                {statusLabel(selectedOrder.status)}
+              </Badge>
+              <Badge
+                tone={selectedOrder.payment_status === 'paid' ? 'success' : 'warning'}
+              >
+                {selectedOrder.payment_status === 'paid'
+                  ? `Paid via ${(selectedOrder.payment_method || 'cash').toUpperCase()}`
+                  : 'Unpaid'}
+              </Badge>
+              {selectedOrder.cashier_name && (
+                <Badge tone="neutral">
+                  Cashier: {selectedOrder.cashier_name}
+                </Badge>
+              )}
+            </div>
+
+            {(selectedOrder.customer_name ||
+              selectedOrder.customer_phone ||
+              selectedOrder.delivery_address) && (
+              <div className="p-3 rounded-xl bg-[var(--pos-surface)] border border-[var(--pos-border)] text-xs space-y-1">
+                {selectedOrder.customer_name && (
+                  <p>
+                    <span className="font-semibold text-[var(--pos-muted)]">
+                      Customer:{' '}
+                    </span>
+                    <span className="font-bold">{selectedOrder.customer_name}</span>
+                  </p>
+                )}
+                {selectedOrder.customer_phone && (
+                  <p>
+                    <span className="font-semibold text-[var(--pos-muted)]">
+                      Phone:{' '}
+                    </span>
+                    <span>{selectedOrder.customer_phone}</span>
+                  </p>
+                )}
+                {selectedOrder.delivery_address && (
+                  <p>
+                    <span className="font-semibold text-[var(--pos-muted)]">
+                      Address:{' '}
+                    </span>
+                    <span>{selectedOrder.delivery_address}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-[var(--pos-border)] overflow-hidden">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-[var(--pos-surface)] text-xs uppercase text-[var(--pos-muted)]">
+                  <tr>
+                    <th className="px-3 py-2">Item</th>
+                    <th className="px-3 py-2 text-right">Qty</th>
+                    <th className="px-3 py-2 text-right">Rate</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--pos-border)]">
+                  {(selectedOrder.items || []).map((it, idx) => (
+                    <tr key={idx}>
+                      <td className="px-3 py-2">
+                        <p className="font-semibold">
+                          {it.item_name}
+                          {it.variant_name ? ` (${it.variant_name})` : ''}
+                        </p>
+                        {it.notes && (
+                          <p className="text-xs text-[var(--pos-muted)]">
+                            Note: {it.notes}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right">{it.qty}</td>
+                      <td className="px-3 py-2 text-right">
+                        {formatRs(it.unit_price)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-bold">
+                        {formatRs(it.line_total)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--pos-surface)] border border-[var(--pos-border)] space-y-1.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-[var(--pos-muted)]">Subtotal</span>
+                <span className="font-semibold">{formatRs(selectedOrder.subtotal)}</span>
+              </div>
+              {Number(selectedOrder.discount || 0) > 0 && (
+                <div className="flex justify-between text-[#DC2626] dark:text-red-400">
+                  <span>Discount</span>
+                  <span>-{formatRs(selectedOrder.discount)}</span>
+                </div>
+              )}
+              {Number(selectedOrder.tax_amount || 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[var(--pos-muted)]">
+                    Tax ({selectedOrder.tax_percent || 0}%)
+                  </span>
+                  <span>{formatRs(selectedOrder.tax_amount)}</span>
+                </div>
+              )}
+              {Number(selectedOrder.service_charge || 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[var(--pos-muted)]">Service Charge</span>
+                  <span>{formatRs(selectedOrder.service_charge)}</span>
+                </div>
+              )}
+              {Number(selectedOrder.delivery_charge || 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[var(--pos-muted)]">Delivery Charge</span>
+                  <span>{formatRs(selectedOrder.delivery_charge)}</span>
+                </div>
+              )}
+              <div className="flex justify-between pt-2 border-t border-[var(--pos-border)] text-base font-extrabold">
+                <span>Total</span>
+                <span className="text-[#EA580C]">{formatRs(selectedOrder.total)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { printSlip, resolvePrintMode } from '../printing/printers.js';
+import { SLIP_WIDTH, centerWrapped, divider, wrapText } from '../printing/templates/format.js';
 import { wakePrintWorker } from '../printing/worker.js';
 import { getSettings } from '../utils/helpers.js';
 
@@ -76,17 +77,17 @@ router.post('/printers/test', requireAuth, requireRole('admin'), async (req, res
 
   try {
     const settings = await getSettings().catch(() => ({}));
+    const ruler = '1234567890'.repeat(Math.ceil(SLIP_WIDTH / 10)).slice(0, SLIP_WIDTH);
     const lines = [
-      `##${settings.restaurant_name || 'Khan Dera POS'}`,
-      '================================================',
-      `PRINTER TEST : ${printer.toUpperCase()}`,
-      `PRINT MODE   : ${mode}`,
-      `TIME         : ${nowKarachi}`,
-      '------------------------------------------------',
-      '123456789012345678901234567890123456789012345678',
-      'If you can read this slip clearly, the printer',
-      'and cutter are configured properly.',
-      '================================================',
+      ...centerWrapped(settings.restaurant_name || 'Khan Dera POS'),
+      divider('='),
+      ...wrapText(`PRINTER TEST : ${printer.toUpperCase()}`),
+      ...wrapText(`PRINT MODE   : ${mode}`),
+      ...wrapText(`TIME         : ${nowKarachi}`),
+      divider('-'),
+      ruler,
+      ...wrapText('If you can read this slip clearly, the printer and cutter are configured properly.'),
+      divider('='),
     ];
 
     const result = await printSlip(printer, lines, settings);

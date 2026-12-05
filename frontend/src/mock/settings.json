@@ -1,0 +1,11 @@
+{
+  "restaurant_name": "Khan Dera Restaurant & Fast Food",
+  "address": "Main Majhi Sultan Road, Near 482 Adda",
+  "phone": "0329-0187845",
+  "receipt_footer": "Thank you! Home Delivery: 0329-0187845",
+  "tax_percent": 0,
+  "service_charge_percent": 0,
+  "delivery_charge": 0,
+  "cashier_printer": "CASHIER_PRINTER_WINDOWS_NAME",
+  "kitchen_printer_ip": "192.168.1.50"
+}
