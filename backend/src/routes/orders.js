@@ -39,6 +39,7 @@ function validateOrderRequest(body) {
     discount = 0,
     notes = null,
     payment_method = null,
+    amount_received = null,
     items,
   } = body;
 
@@ -59,6 +60,21 @@ function validateOrderRequest(body) {
     payment_method === undefined || payment_method === '' ? null : payment_method;
   if (normalizedPaymentMethod !== null && !VALID_PAYMENT_METHODS.includes(normalizedPaymentMethod)) {
     return { error: 'payment_method must be one of: cash, card, online, or null' };
+  }
+
+  let normalizedAmountReceived = null;
+  if (amount_received !== undefined && amount_received !== null && amount_received !== '') {
+    if (typeof amount_received === 'boolean' || !Number.isFinite(Number(amount_received))) {
+      return { error: 'amount_received must be a non-negative number' };
+    }
+    const parsedAmountReceived = Number(amount_received);
+    if (parsedAmountReceived < 0) {
+      return { error: 'amount_received must be a non-negative number' };
+    }
+    if (normalizedPaymentMethod !== 'cash') {
+      return { error: 'amount_received is only allowed for cash payments' };
+    }
+    normalizedAmountReceived = roundMoney(parsedAmountReceived);
   }
 
   if (typeof discount === 'boolean') {
@@ -117,6 +133,7 @@ function validateOrderRequest(body) {
       discount: roundMoney(rawDiscount),
       notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
       payment_method: normalizedPaymentMethod,
+      amount_received: normalizedAmountReceived,
       items: normalizedItems,
     },
   };
@@ -214,6 +231,10 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
       const deliveryCharge = data.order_type === 'delivery' ? roundMoney(deliveryChargeRate) : 0;
       const total = roundMoney(taxable + taxAmount + serviceCharge + deliveryCharge);
 
+      if (data.amount_received !== null && data.amount_received < total) {
+        throw new HttpError(400, 'Amount received is less than total');
+      }
+
       const { rows: counterRows } = await client.query(
         'SELECT next_order_no(CURRENT_DATE) AS order_no'
       );
@@ -224,12 +245,12 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
         `INSERT INTO orders (
            order_date, order_no, order_type, table_no, customer_name, customer_phone,
            delivery_address, subtotal, discount, tax_percent, tax_amount, service_charge,
-           delivery_charge, total, payment_method, payment_status, notes, created_by
+           delivery_charge, total, amount_received, payment_method, payment_status, notes, created_by
          )
          VALUES (
            CURRENT_DATE, $1, $2, $3, $4, $5,
            $6, $7, $8, $9, $10, $11,
-           $12, $13, $14, $15, $16, $17
+           $12, $13, $14, $15, $16, $17, $18
          )
          RETURNING id`,
         [
@@ -246,6 +267,7 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
           serviceCharge,
           deliveryCharge,
           total,
+          data.amount_received,
           data.payment_method,
           paymentStatus,
           data.notes,

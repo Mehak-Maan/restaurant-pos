@@ -601,6 +601,15 @@ export default function PosPage({ user, onLogout }) {
       setValidationError('Table number is required for dine-in orders.');
       return false;
     }
+    if (
+      paymentMethod === 'cash' &&
+      cashReceived !== '' &&
+      Number.isFinite(Number(cashReceived)) &&
+      Number(cashReceived) < total
+    ) {
+      setValidationError('Amount received is less than total');
+      return false;
+    }
     if (orderType === 'delivery') {
       if (!customerPhone.trim()) {
         setValidationError('Customer phone is required for delivery orders.');
@@ -614,11 +623,14 @@ export default function PosPage({ user, onLogout }) {
     return true;
   }, [
     cart.length,
+    cashReceived,
     customerPhone,
     deliveryAddress,
     isOffline,
     orderType,
+    paymentMethod,
     tableNo,
+    total,
   ]);
 
   const handleStartOrderReview = useCallback(() => {
@@ -715,6 +727,9 @@ export default function PosPage({ user, onLogout }) {
         : {}),
       discount: 0,
       payment_method: paymentMethod,
+            ...(paymentMethod === 'cash' && cashReceived !== '' && Number.isFinite(Number(cashReceived))
+        ? { amount_received: Number(cashReceived) }
+        : {}),
       items: cart.map((line) => ({
         ...(line.type === 'deal'
           ? { deal_id: line.deal_id }

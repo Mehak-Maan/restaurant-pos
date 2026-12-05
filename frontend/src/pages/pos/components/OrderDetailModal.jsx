@@ -163,6 +163,12 @@ export default function OrderDetailModal({
   const isCompleted = order?.status === 'completed';
   const isPending = order && !isCancelled && !isCompleted;
   const isPaid = order?.payment_status === 'paid';
+  const cashReceived =
+    order?.amount_received === null || order?.amount_received === undefined
+      ? null
+      : Number(order.amount_received);
+  const cashChange =
+    cashReceived === null ? 0 : cashReceived - Number(order?.total || 0);
   // Backend returns 403 "Only admin can cancel an order" for cashiers
   const isAdmin = api.getAuthUser()?.role === 'admin';
 
@@ -348,6 +354,20 @@ export default function OrderDetailModal({
                       {formatPrice(order.total)}
                     </span>
                   </div>
+                  {cashReceived !== null && (
+                    <div className="flex justify-between text-[var(--pos-muted)] pt-1.5 border-t border-[var(--pos-border)]">
+                      <span>Cash Received</span>
+                      <span className="font-semibold text-[var(--pos-text)]">
+                        {formatPrice(cashReceived)}
+                      </span>
+                    </div>
+                  )}
+                  {cashReceived !== null && cashChange > 0 && (
+                    <div className="flex justify-between text-[#16A34A] dark:text-emerald-400">
+                      <span>Change</span>
+                      <span className="font-semibold">{formatPrice(cashChange)}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Reprint Slips */}

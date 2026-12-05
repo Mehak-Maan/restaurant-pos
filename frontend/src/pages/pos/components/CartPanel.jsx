@@ -82,6 +82,7 @@ export default function CartPanel({
   const parsedCash = Number(cashReceived);
   const hasCashInput = cashReceived !== '' && Number.isFinite(parsedCash) && parsedCash >= 0;
   const changeAmount = hasCashInput ? parsedCash - total : 0;
+  const isCashShort = hasCashInput && parsedCash < total;
 
   return (
     <div className="flex flex-col h-full bg-[var(--pos-card)]">
@@ -452,7 +453,7 @@ export default function CartPanel({
             </div>
           </div>
 
-          {/* Cash tendered + quick buttons + change calculator (preview only) */}
+          {/* Cash tendered + quick buttons + change calculator */}
           {paymentMethod === 'cash' && (
             <div className="pt-2 border-t border-[var(--pos-border)] space-y-2.5">
               <div>
@@ -460,7 +461,7 @@ export default function CartPanel({
                   htmlFor="pos-cash-received"
                   className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
                 >
-                  Amount Received (Rs) — Preview only
+                  Amount Received (Rs)
                 </label>
                 <input
                   id="pos-cash-received"
@@ -473,6 +474,15 @@ export default function CartPanel({
                   className="w-full h-11 px-3.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-base font-bold text-[var(--pos-text)] placeholder:text-[var(--pos-muted)] focus:outline-none focus:ring-2 focus:ring-[#EA580C] focus:border-[#EA580C] focus:bg-[var(--pos-card)] transition duration-150"
                 />
               </div>
+
+              {isCashShort && (
+                <p
+                  role="alert"
+                  className="text-[11px] font-semibold text-[#DC2626] dark:text-red-400"
+                >
+                  Amount received is less than total
+                </p>
+              )}
 
               <div className="flex flex-wrap gap-1.5">
                 <button
