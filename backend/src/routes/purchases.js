@@ -376,6 +376,36 @@ router.post('/purchases', requireAuth, requireRole('admin'), async (req, res) =>
   }
 });
 
+router.delete('/purchases/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const purchaseId = parsePositiveInt(req.params.id, 'purchase id');
+
+    const deleted = await withTransaction(async (client) => {
+      const [existing] = await loadPurchasesWithItems(client, 'WHERE p.id = $1', [purchaseId]);
+      if (!existing) {
+        throw new HttpError(404, 'Purchase not found');
+      }
+
+      // purchase_items are removed by ON DELETE CASCADE
+      await client.query('DELETE FROM purchases WHERE id = $1', [purchaseId]);
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'purchase.delete',
+        entity: 'purchases',
+        entityId: purchaseId,
+        details: existing,
+      });
+
+      return existing;
+    });
+
+    return res.json({ ok: true, id: purchaseId, deleted });
+  } catch (err) {
+    return handleRouteError(res, err, 'DELETE /purchases/:id');
+  }
+});
+
 router.get('/expenses', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const { from, to } = req.query;
@@ -458,6 +488,40 @@ router.post('/expenses', requireAuth, requireRole('admin'), async (req, res) => 
     return res.status(201).json(created);
   } catch (err) {
     return handleRouteError(res, err, 'POST /expenses');
+  }
+});
+
+router.delete('/expenses/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const expenseId = parsePositiveInt(req.params.id, 'expense id');
+
+    const deleted = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `DELETE FROM expenses
+         WHERE id = $1
+         RETURNING id, title, amount, to_char(expense_date, 'YYYY-MM-DD') AS expense_date,
+                   notes, created_by, created_at`,
+        [expenseId]
+      );
+      if (rows.length === 0) {
+        throw new HttpError(404, 'Expense not found');
+      }
+      const expense = formatExpense(rows[0]);
+
+      await writeAuditLog(client, {
+        userId: req.user.id,
+        action: 'expense.delete',
+        entity: 'expenses',
+        entityId: expenseId,
+        details: expense,
+      });
+
+      return expense;
+    });
+
+    return res.json({ ok: true, id: expenseId, deleted });
+  } catch (err) {
+    return handleRouteError(res, err, 'DELETE /expenses/:id');
   }
 });
 

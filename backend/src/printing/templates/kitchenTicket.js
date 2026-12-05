@@ -14,6 +14,12 @@ import {
 // Show: big order number, table / dine-in / takeaway / delivery, time, items with qty, notes.
 // For deals, also print the deal contents (deal_items) under the deal line.
 
+// Urdu-only notes become empty after toAscii; print a marker so the kitchen knows there was an instruction
+function noteLine(label, note) {
+  const clean = toAscii(note);
+  return clean ? `${label}: ${clean}` : `${label}: [non-English text]`;
+}
+
 export function buildKitchenTicket(order = {}) {
   const lines = [];
 
@@ -76,13 +82,13 @@ export function buildKitchenTicket(order = {}) {
     }
 
     if (item.notes) {
-      lines.push(...wrapText(`NOTE: ${item.notes}`, SLIP_WIDTH, indent));
+      lines.push(...wrapText(noteLine('NOTE', item.notes), SLIP_WIDTH, indent));
     }
   }
 
   if (order.notes) {
     lines.push(divider('-'));
-    lines.push(...wrapText(`ORDER NOTE: ${order.notes}`));
+    lines.push(...wrapText(noteLine('ORDER NOTE', order.notes)));
   }
 
   lines.push(divider('='));
