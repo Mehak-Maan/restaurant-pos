@@ -62,19 +62,11 @@ function validateOrderRequest(body) {
     return { error: 'payment_method must be one of: cash, card, online, or null' };
   }
 
-  let normalizedAmountReceived = null;
-  if (amount_received !== undefined && amount_received !== null && amount_received !== '') {
-    if (typeof amount_received === 'boolean' || !Number.isFinite(Number(amount_received))) {
-      return { error: 'amount_received must be a non-negative number' };
-    }
-    const parsedAmountReceived = Number(amount_received);
-    if (parsedAmountReceived < 0) {
-      return { error: 'amount_received must be a non-negative number' };
-    }
-    if (normalizedPaymentMethod !== 'cash') {
-      return { error: 'amount_received is only allowed for cash payments' };
-    }
-    normalizedAmountReceived = roundMoney(parsedAmountReceived);
+  let parsedAmountReceived;
+  try {
+    parsedAmountReceived = parseAmountReceived(amount_received);
+  } catch (err) {
+    return { error: err.message };
   }
 
   if (typeof discount === 'boolean') {
@@ -133,10 +125,35 @@ function validateOrderRequest(body) {
       discount: roundMoney(rawDiscount),
       notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
       payment_method: normalizedPaymentMethod,
-      amount_received: normalizedAmountReceived,
+      amount_received: parsedAmountReceived,
       items: normalizedItems,
     },
   };
+}
+
+// amount_received: cash handed over by the customer (for "Cash Received" / "Change" on the receipt).
+// Returns null when not given; throws 400 when it is not a non-negative number.
+function parseAmountReceived(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'boolean') {
+    throw new HttpError(400, 'amount_received must be a non-negative number');
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) {
+    throw new HttpError(400, 'amount_received must be a non-negative number');
+  }
+  return roundMoney(num);
+}
+
+// Kept only for paid cash orders, and never less than the total. Card, online and unpaid -> null.
+function resolveAmountReceived(amountReceived, paymentMethod, paymentStatus, total) {
+  if (paymentMethod !== 'cash' || paymentStatus !== 'paid' || amountReceived === null) {
+    return null;
+  }
+  if (amountReceived < total) {
+    throw new HttpError(400, 'amount_received cannot be less than the order total');
+  }
+  return amountReceived;
 }
 
 router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
@@ -231,26 +248,30 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
       const deliveryCharge = data.order_type === 'delivery' ? roundMoney(deliveryChargeRate) : 0;
       const total = roundMoney(taxable + taxAmount + serviceCharge + deliveryCharge);
 
-      if (data.amount_received !== null && data.amount_received < total) {
-        throw new HttpError(400, 'Amount received is less than total');
-      }
-
       const { rows: counterRows } = await client.query(
         'SELECT next_order_no(CURRENT_DATE) AS order_no'
       );
       const orderNo = counterRows[0].order_no;
       const paymentStatus = data.payment_method ? 'paid' : 'unpaid';
+      const amountReceived = resolveAmountReceived(
+        data.amount_received,
+        data.payment_method,
+        paymentStatus,
+        total
+      );
 
       const { rows: orderRows } = await client.query(
         `INSERT INTO orders (
            order_date, order_no, order_type, table_no, customer_name, customer_phone,
            delivery_address, subtotal, discount, tax_percent, tax_amount, service_charge,
-           delivery_charge, total, amount_received, payment_method, payment_status, notes, created_by
+           delivery_charge, total, payment_method, payment_status, notes, created_by,
+           amount_received
          )
          VALUES (
            CURRENT_DATE, $1, $2, $3, $4, $5,
            $6, $7, $8, $9, $10, $11,
-           $12, $13, $14, $15, $16, $17, $18
+           $12, $13, $14, $15, $16, $17,
+           $18
          )
          RETURNING id`,
         [
@@ -267,11 +288,11 @@ router.post('/orders', requireAuth, requireRole('admin', 'cashier'), async (req,
           serviceCharge,
           deliveryCharge,
           total,
-          data.amount_received,
           data.payment_method,
           paymentStatus,
           data.notes,
           req.user.id,
+          amountReceived,
         ]
       );
 
@@ -516,10 +537,11 @@ router.patch('/orders/:id/status', requireAuth, requireRole('admin', 'cashier'),
 router.patch('/orders/:id/payment', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
   try {
     const id = parsePositiveInt(req.params.id, 'order id');
-    const { payment_method, payment_status } = req.body || {};
+    const { payment_method, payment_status, amount_received } = req.body || {};
+    const amountReceivedInput = parseAmountReceived(amount_received);
 
-    if (payment_method === undefined && payment_status === undefined) {
-      throw new HttpError(400, 'payment_method or payment_status is required');
+    if (payment_method === undefined && payment_status === undefined && amount_received === undefined) {
+      throw new HttpError(400, 'payment_method, payment_status or amount_received is required');
     }
 
     let nextMethodInput;
@@ -536,7 +558,8 @@ router.patch('/orders/:id/payment', requireAuth, requireRole('admin', 'cashier')
 
     const updated = await withTransaction(async (client) => {
       const { rows } = await client.query(
-        'SELECT id, status, payment_method, payment_status FROM orders WHERE id = $1 FOR UPDATE',
+        `SELECT id, status, payment_method, payment_status, total, amount_received
+         FROM orders WHERE id = $1 FOR UPDATE`,
         [id]
       );
       if (rows.length === 0) {
@@ -555,9 +578,19 @@ router.patch('/orders/:id/payment', requireAuth, requireRole('admin', 'cashier')
         throw new HttpError(400, 'payment_method is required when payment_status is paid');
       }
 
+      // Keep the earlier cash amount unless a new one is sent; cleared when not paid cash
+      const existingAmount =
+        existing.amount_received === null ? null : toNumber(existing.amount_received);
+      const nextAmountReceived = resolveAmountReceived(
+        amount_received !== undefined ? amountReceivedInput : existingAmount,
+        nextMethod,
+        nextStatus,
+        toNumber(existing.total)
+      );
+
       await client.query(
-        'UPDATE orders SET payment_method = $1, payment_status = $2 WHERE id = $3',
-        [nextMethod, nextStatus, id]
+        'UPDATE orders SET payment_method = $1, payment_status = $2, amount_received = $3 WHERE id = $4',
+        [nextMethod, nextStatus, nextAmountReceived, id]
       );
 
       await writeAuditLog(client, {
@@ -566,8 +599,16 @@ router.patch('/orders/:id/payment', requireAuth, requireRole('admin', 'cashier')
         entity: 'orders',
         entityId: id,
         details: {
-          old: { payment_method: existing.payment_method, payment_status: existing.payment_status },
-          new: { payment_method: nextMethod, payment_status: nextStatus },
+          old: {
+            payment_method: existing.payment_method,
+            payment_status: existing.payment_status,
+            amount_received: existingAmount,
+          },
+          new: {
+            payment_method: nextMethod,
+            payment_status: nextStatus,
+            amount_received: nextAmountReceived,
+          },
         },
       });
 
