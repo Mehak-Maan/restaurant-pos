@@ -1,51 +1,75 @@
 # Backend (owner: Mehak)
 
-Node.js + Express + PostgreSQL.
+Node.js 22 + Express + PostgreSQL. Serves the API on port 4000, prints the slips, and takes a daily database backup.
+For installing on the restaurant PC, follow `docs/DEPLOYMENT.md`. For restoring a backup, see `docs/RESTORE.md`.
 
-## Setup
+## Setup (development)
 1. Install Node.js LTS and PostgreSQL (both free).
-2. Create the database and load the data:
-   ```
+2. Create the database and load the schema, menu and migrations, in this order:
+```
    createdb -U postgres restaurant_pos
    psql -U postgres -d restaurant_pos -f ../docs/schema.sql
    psql -U postgres -d restaurant_pos -f ../docs/seed_menu.sql
-   ```
-3. `cp .env.example .env` and fill in `DATABASE_URL` and `JWT_SECRET`.
+   psql -U postgres -d restaurant_pos -f ../docs/migrations/001_print_jobs_last_attempt.sql
+   psql -U postgres -d restaurant_pos -f ../docs/migrations/002_menu_items_archived.sql
+   psql -U postgres -d restaurant_pos -f ../docs/migrations/003_users_token_version.sql
+```
+   Do not skip the migrations: without them login and printing will not work.
+3. `cp .env.example .env` and fill in `DATABASE_URL` and `JWT_SECRET` (long random text, at least 32 characters). Never commit `.env`.
 4. `npm install` then `npm run dev`.
-5. Open http://localhost:4000/api/health. It should say `db: connected`.
+5. Open http://localhost:4000/api/health. It should say `"db":"connected"`.
 
-## What is already here
-- `src/routes/*.js`: every endpoint from the plan doc, returning 501 until implemented.
-- `src/db.js`: `query()` and `withTransaction()` (use the transaction for orders).
-- `src/printing/printers.js`: `printSlip()`, `file` mode works, `windows` and `network` are TODO.
-- `src/printing/templates/`: slip layouts, owned by Zeenat.
+## Settings in `.env`
+| Key | Meaning |
+| --- | --- |
+| `PORT` | API port (default 4000) |
+| `NODE_ENV` | `development` or `production` (production refuses to start with the example `JWT_SECRET`) |
+| `DATABASE_URL` | `postgres://USER:PASSWORD@HOST:PORT/DBNAME` |
+| `JWT_SECRET` | Secret used to sign logins |
+| `PRINT_MODE` | `file` (slips saved in `print-output/`, no printer needed), `windows` or `network` |
+| `CASHIER_PRINT_MODE`, `KITCHEN_PRINT_MODE` | Optional: a different mode per printer |
+| `CASHIER_PRINTER` | Exact Windows printer name, used in `windows` mode |
+| `KITCHEN_PRINTER_IP`, `KITCHEN_PRINTER_PORT` | Network printer address (port is usually 9100), used in `network` mode |
+| `OPEN_DRAWER` | `true` opens the cash drawer with the cashier slip |
+| `PG_BIN` | Folder with `pg_dump.exe`, used for backups |
+| `BACKUP_DIR`, `BACKUP_HOUR` | Where daily backups go and at what hour (last 30 are kept) |
 
-## Order of work
-1. `POST /api/auth/login`, `GET /api/menu`, `POST /api/orders` (the frontend needs these first).
-2. Print jobs: save 2 `print_jobs` rows in the same transaction as the order, then a worker prints them and retries failures.
-3. Everything else in the API table.
+The printer name and kitchen printer IP can also be set in the Admin Panel (Settings). Values saved there are used before `.env`.
+
+## How it works
+- `src/routes/`: all API endpoints (auth, menu, orders, printing, purchases, reports, settings, users, admin).
+- Every request except login checks the user in the database, so a deactivated user or a changed password logs them out at once.
+- `POST /api/orders` saves the order and its 2 print jobs (cashier and kitchen) in one transaction. Prices always come from the database.
+- Discounts are disabled: any discount above 0 is rejected with 400.
+- `src/printing/worker.js` prints pending jobs and retries failed ones automatically (up to 3 times). A failed job can also be retried from the cashier screen.
+- `src/printing/templates/`: slip layouts, owned by Zeenat. Slips are 42 characters wide (Epson TM-T88V, 80mm).
+- `src/backup.js`: daily `pg_dump` backup.
+
+## Scripts
+| Command | Use |
+| --- | --- |
+| `npm run dev` | Start with auto-reload (development) |
+| `npm start` | Start normally |
+| `scripts\start-prod.bat` | Start in production mode on the restaurant PC |
+| `npm run create-user -- "Name" username password role` | Create a user (`admin` or `cashier`) |
 
 ## Create the first admin
-Run this once directly on the restaurant PC after loading `schema.sql`, installing `backend` dependencies (`npm install`), and setting `DATABASE_URL` in `backend/.env`:
+Run this once on the restaurant PC after setup:
 
 ```
-node backend/scripts/create-user.js "Zeenat" admin StrongPass123 admin
+npm run create-user -- "Zeenat" admin StrongPass123 admin
 ```
 
-Password must be at least 8 characters for `admin` (6 for `cashier`) and role must be `admin` or `cashier`. Once signed in as the first admin, create a second admin account (and cashier accounts) from the Admin Panel's **Users** page so you have a backup admin.
+The password must be at least 8 characters for every role. Usernames are not case-sensitive. After signing in, create a second admin and the cashier accounts from the Admin Panel's **Users** page so you have a backup admin.
 
 ## Forgot the admin password
-If the admin password is forgotten or all admin accounts are locked/deactivated, someone trusted with physical access to the restaurant PC can reset it locally using the recovery script:
+If the admin password is forgotten or all admin accounts are locked/deactivated, someone trusted with physical access to the restaurant PC can reset it locally:
 
-1. Open Command Prompt on the restaurant PC in the project root (or `backend/`).
-2. Make sure `backend/.env` is configured with `DATABASE_URL` and `npm install` has been run inside `backend/`.
+1. Open Command Prompt in `backend/` on the restaurant PC.
+2. Make sure `.env` has `DATABASE_URL` and `npm install` has been run.
 3. Run:
-   ```
-   node backend/scripts/reset-admin-password.js <username> <new_password>
-   ```
-   For example:
-   ```
-   node backend/scripts/reset-admin-password.js admin NewPass123
-   ```
-4. The password must be at least 8 characters. The script hashes the new password with `bcryptjs`, updates `users.password_hash`, bumps `token_version` so old logins stop working, and re-activates the account (`is_active = true`).
-5. **Security note:** Run this script only directly on the restaurant PC by a trusted owner/administrator — never expose it over the network.
+```
+   node scripts/reset-admin-password.js <username> <new_password>
+```
+4. The password must be at least 8 characters. The script updates the password, logs out old sessions and re-activates the account.
+5. **Security note:** run this only directly on the restaurant PC, never over the network.
