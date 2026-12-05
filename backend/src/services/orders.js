@@ -12,7 +12,7 @@ export async function loadFullOrders(client, orderIds) {
     `SELECT o.id, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, o.order_no, o.order_type,
             o.table_no, o.customer_name, o.customer_phone, o.delivery_address, o.status,
             o.subtotal, o.discount, o.tax_percent, o.tax_amount, o.service_charge,
-            o.delivery_charge, o.total, o.payment_method, o.payment_status, o.notes,
+            o.delivery_charge, o.total, o.amount_received, o.payment_method, o.payment_status, o.notes,
             o.created_by, u.name AS cashier_name, o.created_at
      FROM orders o
      LEFT JOIN users u ON u.id = o.created_by
@@ -82,6 +82,7 @@ export async function loadFullOrders(client, orderIds) {
       service_charge: toNumber(order.service_charge),
       delivery_charge: toNumber(order.delivery_charge),
       total: toNumber(order.total),
+      amount_received: toNumber(order.amount_received),
       payment_method: order.payment_method,
       payment_status: order.payment_status,
       notes: order.notes,

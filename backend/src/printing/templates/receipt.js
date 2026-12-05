@@ -105,6 +105,16 @@ export function buildReceipt(order = {}, settings = {}) {
   lines.push(lrLine('TOTAL', formatMoney(order.total)));
   lines.push(divider('='));
 
+  // Cash tender: only cashiers who entered the amount produce this pair
+  if (order.amount_received !== null && order.amount_received !== undefined) {
+    const received = Number(order.amount_received);
+    const change = received - Number(order.total || 0);
+    lines.push(lrLine('Cash Received', formatMoney(received)));
+    if (change > 0) {
+      lines.push(lrLine('Change', formatMoney(change)));
+    }
+  }
+
   if (order.payment_method) {
     const payMethod = toAscii(order.payment_method).toUpperCase();
     const payStatus = order.payment_status === 'paid' ? 'PAID' : 'UNPAID';

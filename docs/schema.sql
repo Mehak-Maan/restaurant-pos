@@ -91,6 +91,7 @@ CREATE TABLE orders (
     service_charge   NUMERIC(10,2) NOT NULL DEFAULT 0,
     delivery_charge  NUMERIC(10,2) NOT NULL DEFAULT 0,
     total            NUMERIC(10,2) NOT NULL DEFAULT 0,
+    amount_received  NUMERIC(10,2),                                -- cash handed over (cash payments)
     payment_method   TEXT          CHECK (payment_method IN ('cash', 'card', 'online')),
     payment_status   TEXT          NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('paid', 'unpaid')),
     notes            TEXT,
