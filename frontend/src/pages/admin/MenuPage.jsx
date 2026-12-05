@@ -866,6 +866,10 @@ export default function MenuPage() {
               </Button>
             </div>
 
+            <p className="text-[11px] text-[var(--pos-muted)]">
+              Variants with no price are hidden from the cashier menu.
+            </p>
+
             {itemForm.variants.map((v, idx) => (
               <div key={idx} className="flex items-center gap-2">
                 <input
