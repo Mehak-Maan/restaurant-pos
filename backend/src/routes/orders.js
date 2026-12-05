@@ -68,6 +68,9 @@ function validateOrderRequest(body) {
   if (!Number.isFinite(rawDiscount) || rawDiscount < 0) {
     return { error: 'discount must be a non-negative number' };
   }
+  if (rawDiscount > 0) {
+    return { error: 'Discounts are not allowed' };
+  }
 
   if (!Array.isArray(items) || items.length === 0) {
     return { error: 'items must be a non-empty array' };
