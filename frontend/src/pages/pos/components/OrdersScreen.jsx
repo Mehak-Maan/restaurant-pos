@@ -430,6 +430,12 @@ export default function OrdersScreen({
                 const printingCashier = reprintingKey === `${order.id}:cashier`;
                 const printingKitchen = reprintingKey === `${order.id}:kitchen`;
                 const isCompleting = completingId === order.id;
+                const cashReceived =
+                  order.amount_received === null || order.amount_received === undefined
+                    ? null
+                    : Number(order.amount_received);
+                const cashChange =
+                  cashReceived === null ? 0 : cashReceived - Number(order.total || 0);
 
                 return (
                   <div
@@ -496,6 +502,15 @@ export default function OrdersScreen({
                               ? `${order.payment_method} · Unpaid`
                               : 'Unpaid'}
                           </span>
+                          {cashReceived !== null && (
+                            <>
+                              <span>·</span>
+                              <span className="font-medium text-[var(--pos-text)]">
+                                Cash {formatPrice(cashReceived)}
+                                {cashChange > 0 ? ` · Change ${formatPrice(cashChange)}` : ''}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
 

@@ -354,6 +354,8 @@ function mockCreateOrder(payload) {
     service_charge: 0,
     delivery_charge: 0,
     total,
+    amount_received:
+      payload.amount_received === undefined ? null : Number(payload.amount_received),
     payment_method: payload.payment_method || 'cash',
     payment_status: payload.payment_method ? 'paid' : 'unpaid',
     created_by: authUser?.id || null,
