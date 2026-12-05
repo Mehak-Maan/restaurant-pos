@@ -62,6 +62,10 @@ export default function PurchasesPage() {
   // Purchase detail modal
   const [detailPurchase, setDetailPurchase] = useState(null);
 
+  // Delete confirmation modal (purchase or expense)
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
   // Supplier modal
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);
   const [supplierForm, setSupplierForm] = useState({
@@ -280,6 +284,30 @@ export default function PurchasesPage() {
       toast.error(err.message || 'Failed to save expense');
     } finally {
       setExpenseSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    const { type, item } = deleteTarget;
+    try {
+      setDeleting(true);
+      if (type === 'purchase') {
+        await api.deletePurchase(item.id);
+        if (detailPurchase && detailPurchase.id === item.id) {
+          setDetailPurchase(null);
+        }
+        toast.success('Purchase deleted.');
+      } else {
+        await api.deleteExpense(item.id);
+        toast.success('Expense deleted.');
+      }
+      setDeleteTarget(null);
+      await loadAll();
+    } catch (err) {
+      toast.error(err.message || `Failed to delete ${type}`);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -670,17 +698,34 @@ export default function PurchasesPage() {
                 align: 'right',
                 nowrap: true,
                 render: (row) => (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDetailPurchase(row);
-                    }}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    View
-                  </Button>
+                  <div className="inline-flex items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDetailPurchase(row);
+                      }}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      View
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={deleting && deleteTarget?.type === 'purchase' && deleteTarget?.item?.id === row.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget({ type: 'purchase', item: row });
+                      }}
+                      aria-label={`Delete purchase #${row.id}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {deleting && deleteTarget?.type === 'purchase' && deleteTarget?.item?.id === row.id
+                        ? 'Deleting...'
+                        : 'Delete'}
+                    </Button>
+                  </div>
                 ),
               },
             ]}
@@ -841,6 +886,26 @@ export default function PurchasesPage() {
                     </span>
                   ),
                 },
+                {
+                  key: 'actions',
+                  label: '',
+                  align: 'right',
+                  nowrap: true,
+                  render: (row) => (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={deleting && deleteTarget?.type === 'expense' && deleteTarget?.item?.id === row.id}
+                      onClick={() => setDeleteTarget({ type: 'expense', item: row })}
+                      aria-label={`Delete expense ${row.title}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {deleting && deleteTarget?.type === 'expense' && deleteTarget?.item?.id === row.id
+                        ? 'Deleting...'
+                        : 'Delete'}
+                    </Button>
+                  ),
+                },
               ]}
               data={expenses}
               emptyTitle="No expenses found"
@@ -854,6 +919,7 @@ export default function PurchasesPage() {
                     <td className="px-4 py-3 text-right text-[#EA580C]">
                       {formatRs(totalExpensesAmount)}
                     </td>
+                    <td />
                   </tr>
                 )
               }
@@ -981,6 +1047,93 @@ export default function PurchasesPage() {
             }
           />
         </form>
+      </Modal>
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        title={
+          deleteTarget?.type === 'purchase'
+            ? 'Delete Purchase'
+            : 'Delete Expense'
+        }
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+            >
+              <Trash2 className="w-4 h-4" />
+              {deleting ? 'Deleting...' : 'Delete'}
+            </Button>
+          </>
+        }
+      >
+        {deleteTarget && (
+          <div className="space-y-3 text-sm">
+            <p className="text-[var(--pos-text)]">
+              {deleteTarget.type === 'purchase'
+                ? 'Delete this purchase? Totals in reports will change. This cannot be undone.'
+                : 'Delete this expense? Totals in reports will change. This cannot be undone.'}
+            </p>
+            {deleteTarget.type === 'purchase' ? (
+              <div className="p-3 rounded-xl bg-[var(--pos-surface)] border border-[var(--pos-border)] space-y-1">
+                <p>
+                  <span className="text-[var(--pos-muted)]">Supplier: </span>
+                  <span className="font-bold">
+                    {deleteTarget.item.supplier_name ||
+                      supplierMap.get(Number(deleteTarget.item.supplier_id))?.name ||
+                      'Walk-in / Market'}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-[var(--pos-muted)]">Date: </span>
+                  <span>{deleteTarget.item.purchase_date}</span>
+                </p>
+                <p>
+                  <span className="text-[var(--pos-muted)]">Total: </span>
+                  <span className="font-extrabold text-[#EA580C]">
+                    {formatRs(deleteTarget.item.total_amount)}
+                  </span>
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-[var(--pos-surface)] border border-[var(--pos-border)] space-y-1">
+                <p>
+                  <span className="text-[var(--pos-muted)]">Description: </span>
+                  <span className="font-bold">{deleteTarget.item.title}</span>
+                </p>
+                {deleteTarget.item.notes && (
+                  <p className="text-xs text-[var(--pos-muted)]">
+                    {deleteTarget.item.notes}
+                  </p>
+                )}
+                <p>
+                  <span className="text-[var(--pos-muted)]">Date: </span>
+                  <span>{deleteTarget.item.expense_date}</span>
+                </p>
+                <p>
+                  <span className="text-[var(--pos-muted)]">Amount: </span>
+                  <span className="font-extrabold text-[#EA580C]">
+                    {formatRs(deleteTarget.item.amount)}
+                  </span>
+                </p>
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
     </div>
   );

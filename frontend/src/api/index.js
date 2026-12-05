@@ -777,6 +777,14 @@ function mockCreatePurchase(payload) {
   return wait({ ...created, items: created.items.map((it) => ({ ...it })) });
 }
 
+function mockDeletePurchase(id) {
+  const idx = mockPurchasesList.findIndex((p) => Number(p.id) === Number(id));
+  if (idx === -1) return Promise.reject(new Error('Purchase not found'));
+  const [removed] = mockPurchasesList.splice(idx, 1);
+  extraPurchaseIds.delete(removed.id);
+  return wait({ ok: true, id: Number(id), deleted: removed });
+}
+
 function mockGetPurchaseItemNames() {
   const names = new Set();
   for (const p of mockPurchasesList) {
@@ -819,6 +827,14 @@ function mockCreateExpense(payload) {
   mockExpenses.push(created);
   extraExpenseIds.add(created.id);
   return wait({ ...created });
+}
+
+function mockDeleteExpense(id) {
+  const idx = mockExpenses.findIndex((e) => Number(e.id) === Number(id));
+  if (idx === -1) return Promise.reject(new Error('Expense not found'));
+  const [removed] = mockExpenses.splice(idx, 1);
+  extraExpenseIds.delete(removed.id);
+  return wait({ ok: true, id: Number(id), deleted: removed });
 }
 
 function mockGetMonthlyReport(year) {
@@ -1293,6 +1309,8 @@ export const api = {
     USE_MOCK ? mockGetPurchase(id) : request('GET', `/purchases/${id}`),
   createPurchase: (payload) =>
     USE_MOCK ? mockCreatePurchase(payload) : request('POST', '/purchases', payload),
+  deletePurchase: (id) =>
+    USE_MOCK ? mockDeletePurchase(id) : request('DELETE', `/purchases/${id}`),
   getPurchaseItemNames: () =>
     USE_MOCK ? mockGetPurchaseItemNames() : request('GET', '/purchase-item-names'),
   getExpenses: (params = {}) => {
@@ -1305,6 +1323,8 @@ export const api = {
   },
   createExpense: (payload) =>
     USE_MOCK ? mockCreateExpense(payload) : request('POST', '/expenses', payload),
+  deleteExpense: (id) =>
+    USE_MOCK ? mockDeleteExpense(id) : request('DELETE', `/expenses/${id}`),
   getSettings: () =>
     USE_MOCK ? wait({ ...mockSettings }) : request('GET', '/settings'),
   updateSettings: (payload) =>
