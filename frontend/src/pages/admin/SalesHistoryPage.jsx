@@ -480,6 +480,29 @@ export default function SalesHistoryPage() {
                 <span>Total</span>
                 <span className="text-[#EA580C]">{formatRs(selectedOrder.total)}</span>
               </div>
+              {selectedOrder.amount_received !== null &&
+                selectedOrder.amount_received !== undefined && (
+                  <div className="flex justify-between pt-2 border-t border-[var(--pos-border)]">
+                    <span className="text-[var(--pos-muted)]">Cash Received</span>
+                    <span className="font-semibold">
+                      {formatRs(selectedOrder.amount_received)}
+                    </span>
+                  </div>
+                )}
+              {selectedOrder.amount_received !== null &&
+                selectedOrder.amount_received !== undefined &&
+                Number(selectedOrder.amount_received) >
+                  Number(selectedOrder.total || 0) && (
+                  <div className="flex justify-between text-[#16A34A] dark:text-emerald-400">
+                    <span>Change</span>
+                    <span className="font-semibold">
+                      {formatRs(
+                        Number(selectedOrder.amount_received) -
+                          Number(selectedOrder.total || 0)
+                      )}
+                    </span>
+                  </div>
+                )}
             </div>
           </div>
         )}
