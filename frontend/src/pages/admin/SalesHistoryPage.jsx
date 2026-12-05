@@ -77,13 +77,11 @@ export default function SalesHistoryPage() {
     const active = orders.filter((o) => o.status !== 'cancelled');
     const cancelledCount = orders.length - active.length;
     const totalSales = active.reduce((s, o) => s + Number(o.total || 0), 0);
-    const totalDiscount = active.reduce((s, o) => s + Number(o.discount || 0), 0);
     return {
       totalCount: orders.length,
       activeCount: active.length,
       cancelledCount,
       totalSales,
-      totalDiscount,
     };
   }, [orders]);
 
@@ -207,7 +205,7 @@ export default function SalesHistoryPage() {
       </Card>
 
       {/* Filtered Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] p-4 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
             Filtered Total Sales
@@ -228,17 +226,6 @@ export default function SalesHistoryPage() {
           </p>
           <p className="text-xs text-[var(--pos-muted)] mt-0.5">
             {summary.cancelledCount} cancelled · {summary.totalCount} total
-          </p>
-        </div>
-        <div className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] p-4 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
-            Total Discounts Given
-          </p>
-          <p className="text-2xl font-extrabold text-[var(--pos-text)] mt-1">
-            {formatRs(summary.totalDiscount)}
-          </p>
-          <p className="text-xs text-[var(--pos-muted)] mt-0.5">
-            Across active orders in range
           </p>
         </div>
       </div>
