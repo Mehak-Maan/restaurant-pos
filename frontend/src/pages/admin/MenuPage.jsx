@@ -20,8 +20,8 @@ import {
   Modal,
   PageHeader,
   Select,
-  SuccessBanner,
   formatRs,
+  useToast,
 } from '../../components';
 
 const EMPTY_ITEM_FORM = {
@@ -44,11 +44,11 @@ const EMPTY_DEAL_FORM = {
 };
 
 export default function MenuPage() {
+  const toast = useToast();
   const [tab, setTab] = useState('items'); // 'items' | 'deals'
   const [menu, setMenu] = useState({ categories: [], deals: [] });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [search, setSearch] = useState('');
@@ -82,14 +82,14 @@ export default function MenuPage() {
   const loadMenu = useCallback(async () => {
     try {
       setLoading(true);
-      setError('');
+      setLoadError('');
       const data = await api.getMenu();
       setMenu({
         categories: data?.categories || [],
         deals: data?.deals || [],
       });
     } catch (err) {
-      setError(err.message || 'Failed to load menu');
+      setLoadError(err.message || 'Failed to load menu');
     } finally {
       setLoading(false);
     }
@@ -131,32 +131,30 @@ export default function MenuPage() {
 
   const handleToggleAvailability = async (item) => {
     try {
-      setError('');
       await api.toggleMenuItemAvailability(item.id, !item.is_available);
       await loadMenu();
-      setSuccess(
+      toast.success(
         `${item.name_en} marked as ${!item.is_available ? 'available' : 'unavailable'}.`
       );
     } catch (err) {
-      setError(err.message || 'Failed to update availability');
+      toast.error(err.message || 'Failed to update availability');
     }
   };
 
   const handleSaveInlinePrice = async (variantId) => {
     const num = Number(editingVariant?.price);
     if (editingVariant?.price === '' || Number.isNaN(num) || num < 0) {
-      setError('Price must be a number >= 0.');
+      toast.error('Price must be a number >= 0.');
       return;
     }
     try {
       setSavingVariantId(variantId);
-      setError('');
       await api.updateVariant(variantId, { price: num });
       setEditingVariant(null);
       await loadMenu();
-      setSuccess('Variant price updated.');
+      toast.success('Variant price updated.');
     } catch (err) {
-      setError(err.message || 'Failed to update price');
+      toast.error(err.message || 'Failed to update price');
     } finally {
       setSavingVariantId(null);
     }
@@ -250,15 +248,16 @@ export default function MenuPage() {
       setItemSaving(true);
       if (itemForm.id) {
         await api.updateMenuItem(itemForm.id, payload);
-        setSuccess(`Updated "${payload.name_en}".`);
+        toast.success(`Updated "${payload.name_en}".`);
       } else {
         await api.createMenuItem(payload);
-        setSuccess(`Added "${payload.name_en}" to menu.`);
+        toast.success(`Added "${payload.name_en}" to menu.`);
       }
       setItemModalOpen(false);
       await loadMenu();
     } catch (err) {
       setItemFormError(err.message || 'Failed to save menu item');
+      toast.error(err.message || 'Failed to save menu item');
     } finally {
       setItemSaving(false);
     }
@@ -268,13 +267,12 @@ export default function MenuPage() {
     if (!deleteTarget) return;
     try {
       setDeleting(true);
-      setError('');
       await api.deleteMenuItem(deleteTarget.id);
-      setSuccess(`Deleted "${deleteTarget.name_en}".`);
+      toast.success(`Deleted "${deleteTarget.name_en}".`);
       setDeleteTarget(null);
       await loadMenu();
     } catch (err) {
-      setError(err.message || 'Failed to delete menu item');
+      toast.error(err.message || 'Failed to delete menu item');
     } finally {
       setDeleting(false);
     }
@@ -285,20 +283,19 @@ export default function MenuPage() {
     if (!catName.trim()) return;
     try {
       setCatSaving(true);
-      setError('');
       if (editingCategory) {
         await api.updateCategory(editingCategory.id, { name: catName.trim() });
-        setSuccess(`Renamed category to "${catName.trim()}".`);
+        toast.success(`Renamed category to "${catName.trim()}".`);
       } else {
         await api.createCategory({ name: catName.trim() });
-        setSuccess(`Created category "${catName.trim()}".`);
+        toast.success(`Created category "${catName.trim()}".`);
       }
       setCatModalOpen(false);
       setCatName('');
       setEditingCategory(null);
       await loadMenu();
     } catch (err) {
-      setError(err.message || 'Failed to save category');
+      toast.error(err.message || 'Failed to save category');
     } finally {
       setCatSaving(false);
     }
@@ -353,15 +350,16 @@ export default function MenuPage() {
       setDealSaving(true);
       if (dealForm.id) {
         await api.updateDeal(dealForm.id, payload);
-        setSuccess(`Updated deal "${payload.name}".`);
+        toast.success(`Updated deal "${payload.name}".`);
       } else {
         await api.createDeal(payload);
-        setSuccess(`Created deal "${payload.name}".`);
+        toast.success(`Created deal "${payload.name}".`);
       }
       setDealModalOpen(false);
       await loadMenu();
     } catch (err) {
       setDealFormError(err.message || 'Failed to save deal');
+      toast.error(err.message || 'Failed to save deal');
     } finally {
       setDealSaving(false);
     }
@@ -371,11 +369,11 @@ export default function MenuPage() {
     try {
       await api.updateDeal(deal.id, { is_available: !deal.is_available });
       await loadMenu();
-      setSuccess(
+      toast.success(
         `${deal.name} marked as ${!deal.is_available ? 'available' : 'unavailable'}.`
       );
     } catch (err) {
-      setError(err.message || 'Failed to update deal');
+      toast.error(err.message || 'Failed to update deal');
     }
   };
 
@@ -421,8 +419,7 @@ export default function MenuPage() {
         }
       />
 
-      <ErrorBanner message={error} onRetry={loadMenu} />
-      <SuccessBanner message={success} onDismiss={() => setSuccess('')} />
+      <ErrorBanner message={loadError} onRetry={loadMenu} />
 
       {/* Tabs + Search / Filter Bar */}
       <Card bodyClassName="p-4 space-y-3">

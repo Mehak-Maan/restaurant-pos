@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { api } from '../../api';
-import { ChangePasswordModal } from '../../components';
+import { ChangePasswordModal, ToastProvider } from '../../components';
 import { useTheme } from '../pos/useTheme.js';
 
 const NAV_ITEMS = [
@@ -76,7 +76,8 @@ export default function AdminLayout({ user, onLogout }) {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--pos-bg)] text-[var(--pos-text)] transition-colors duration-150">
+    <ToastProvider>
+      <div className="min-h-screen flex flex-col bg-[var(--pos-bg)] text-[var(--pos-text)] transition-colors duration-150">
       {/* Dark Slate Header matching Rabia's POS */}
       <header className="bg-[#0F172A] text-white px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2.5 shrink-0 border-b border-slate-800 sticky top-0 z-30">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -236,6 +237,7 @@ export default function AdminLayout({ user, onLogout }) {
         open={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
       />
-    </div>
+      </div>
+    </ToastProvider>
   );
 }
