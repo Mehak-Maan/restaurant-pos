@@ -52,13 +52,13 @@ function resolveKitchenPrinterIp(settings) {
  * @param {Record<string, string>|null} settings  optional settings map
  * Throws on failure, so the print worker can mark the job 'failed' and retry.
  */
-export async function printSlip(printer, lines, settings = null) {
+export async function printSlip(printer, lines, settings = null, meta = {}) {
   const mode = resolvePrintMode(printer);
   const resolvedSettings = await resolveSettings(settings);
 
   switch (mode) {
     case 'file':
-      return printToFile(printer, lines);
+      return printToFile(printer, lines, meta.jobId);
     case 'windows': {
       const printerName = resolveCashierPrinterName(resolvedSettings);
       const buffer = buildEscPosBuffer(lines, {
@@ -78,10 +78,11 @@ export async function printSlip(printer, lines, settings = null) {
 }
 
 // Development mode: no printer needed, slips are saved as text files
-async function printToFile(printer, lines) {
+async function printToFile(printer, lines, jobId = null) {
   const dir = path.resolve('print-output');
   await fs.mkdir(dir, { recursive: true });
-  const file = path.join(dir, `${Date.now()}-${printer}.txt`);
+  const jobPart = jobId ? `-job${jobId}` : '';
+  const file = path.join(dir, `${Date.now()}${jobPart}-${printer}.txt`);
   await fs.writeFile(file, lines.join('\n') + '\n', 'utf8');
   return file;
 }

@@ -7,6 +7,7 @@ import { buildKitchenTicket } from './templates/kitchenTicket.js';
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_AUTO_RETRIES = 3;
+const CLAIM_BATCH_SIZE = 5;
 
 function formatError(err) {
   return err?.message || err?.code || String(err);
@@ -42,11 +43,11 @@ async function claimDueJobs() {
             )
           )
        ORDER BY id
-       LIMIT 5
+       LIMIT $2
        FOR UPDATE SKIP LOCKED
      )
      RETURNING *`,
-    [MAX_AUTO_RETRIES]
+    [MAX_AUTO_RETRIES, CLAIM_BATCH_SIZE]
   );
   return rows;
 }
@@ -75,7 +76,7 @@ async function processJob(job) {
       lines = ['*** REPRINT ***', ...lines];
     }
 
-    const result = await printSlip(job.printer, lines, settings);
+    const result = await printSlip(job.printer, lines, settings, { jobId: job.id });
 
     await query(
       `UPDATE print_jobs
@@ -141,13 +142,16 @@ export function startPrintWorker() {
     }
     polling = true;
     try {
+      // Keep going until the queue is empty: a full batch means more jobs may be waiting
+      let batchWasFull = false;
       do {
         rerunRequested = false;
         const jobs = await claimDueJobs();
         for (const job of jobs) {
           await processJob(job);
         }
-      } while (!stopped && rerunRequested);
+        batchWasFull = jobs.length === CLAIM_BATCH_SIZE;
+      } while (!stopped && (rerunRequested || batchWasFull));
     } catch (err) {
       console.error('[print-worker] Poll cycle error:', formatError(err));
     } finally {
