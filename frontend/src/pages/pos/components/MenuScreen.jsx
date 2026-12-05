@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Flame, Search, X } from 'lucide-react';
 import VariantPickerModal from './VariantPickerModal.jsx';
+import {
+  formatPrice,
+  getPriceDisplay,
+  isItemVisibleOnCashierMenu,
+} from '../menuPricing.js';
 
 const TAB_POPULAR = 'popular';
 const TAB_DEALS = 'deals';
@@ -45,20 +50,6 @@ const CATEGORY_EMOJI_MAP = {
 function getCategoryEmoji(name) {
   if (!name) return '🍽️';
   return CATEGORY_EMOJI_MAP[name.trim().toLowerCase()] || '🍽️';
-}
-
-function formatPrice(amount) {
-  return `Rs ${Number(amount).toLocaleString('en-PK')}`;
-}
-
-function getPriceDisplay(variants) {
-  if (!variants || variants.length === 0) return '';
-  if (variants.length === 1) return formatPrice(variants[0].price);
-
-  const prices = variants.map((v) => Number(v.price));
-  const min = Math.min(...prices);
-  const max = Math.max(...prices);
-  return min === max ? formatPrice(min) : `from ${formatPrice(min)}`;
 }
 
 export function MenuSkeleton() {
@@ -370,11 +361,14 @@ export default function MenuScreen({
   const allItemsWithCategory = useMemo(
     () =>
       menu.categories.flatMap((category) =>
-        category.items.map((item) => ({
-          ...item,
-          _categoryName: category.name,
-          _categoryEmoji: getCategoryEmoji(category.name),
-        }))
+        category.items
+          // Items with no price set must not appear on the cashier menu
+          .filter(isItemVisibleOnCashierMenu)
+          .map((item) => ({
+            ...item,
+            _categoryName: category.name,
+            _categoryEmoji: getCategoryEmoji(category.name),
+          }))
       ),
     [menu.categories]
   );

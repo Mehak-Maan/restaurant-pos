@@ -22,9 +22,11 @@ import {
 import { api, getLocalDateString } from '../../api';
 import { ChangePasswordModal } from '../../components';
 import CartPanel from './components/CartPanel.jsx';
+import { loadHeldOrders, saveHeldOrders } from './heldOrdersStorage.js';
 import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
 import OrderConfirmModal from './components/OrderConfirmModal.jsx';
 import OrdersScreen from './components/OrdersScreen.jsx';
+import SuccessModal from './components/SuccessModal.jsx';
 import { useTheme } from './useTheme.js';
 
 function formatPrice(amount) {
@@ -64,9 +66,14 @@ export default function PosPage({ user, onLogout }) {
   const [cart, setCart] = useState([]);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
-  // Held orders
-  const [heldOrders, setHeldOrders] = useState([]);
-  const [nextHoldNo, setNextHoldNo] = useState(1);
+  // Held orders (restored from localStorage so a reload keeps them)
+  const [restoredHoldState] = useState(() => loadHeldOrders(user));
+  const [heldOrders, setHeldOrders] = useState(restoredHoldState.heldOrders);
+  const [nextHoldNo, setNextHoldNo] = useState(restoredHoldState.nextHoldNo);
+
+  useEffect(() => {
+    saveHeldOrders(user, heldOrders, nextHoldNo);
+  }, [heldOrders, nextHoldNo, user]);
 
   // Live clock & today's sales total in header
   const [now, setNow] = useState(() => new Date());
@@ -100,8 +107,13 @@ export default function PosPage({ user, onLogout }) {
   // Review & submission state
   const [reviewOpen, setReviewOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const placingRef = useRef(false);
+  // The newest order owns the print bar & popup; older print checks must not overwrite it
+  const latestOrderIdRef = useRef(null);
   const [orderSuccess, setOrderSuccess] = useState(null);
+  const [printModal, setPrintModal] = useState(null);
+  const [reprinting, setReprinting] = useState(false);
 
   // Printing, toast (with 10s undo) & offline state
   const [failedJobs, setFailedJobs] = useState([]);
@@ -614,7 +626,81 @@ export default function PosPage({ user, onLogout }) {
     setReviewOpen(true);
   }, [validateBeforeReview]);
 
+  // Poll GET /api/orders/:id until both slips settle (printed / failed)
+  const waitForPrintJobs = useCallback(
+    async (orderId, attempts = 12, delay = 800) => {
+      let latest = null;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        try {
+          latest = await api.getOrder(orderId);
+        } catch {
+          return latest;
+        }
+        const jobs = latest?.print_jobs || [];
+        const stillPrinting = jobs.some(
+          (job) => job.status === 'pending' || job.status === 'printing'
+        );
+        if (jobs.length === 0 || !stillPrinting) return latest;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      return latest;
+    },
+    []
+  );
+
+  const handleModalReprint = useCallback(async () => {
+    if (!printModal || reprinting) return;
+    const { orderId, orderNumber, failedJobs } = printModal;
+
+    try {
+      setReprinting(true);
+      for (const job of failedJobs) {
+        await api.retryPrintJob(job.id);
+      }
+
+      const checked = await waitForPrintJobs(orderId, 8, 700);
+      // A newer order took over the popup while this reprint was running
+      if (latestOrderIdRef.current !== orderId) return;
+      if (checked) setOrderSuccess(checked);
+
+      const jobs = checked?.print_jobs || [];
+      const stillFailed = jobs.filter((job) => job.status === 'failed');
+      const allPrinted =
+        jobs.length > 0 && jobs.every((job) => job.status === 'printed');
+
+      if (allPrinted) {
+        setPrintModal({
+          orderId,
+          orderNumber,
+          status: 'success',
+          failedJobs: [],
+        });
+      } else if (stillFailed.length > 0) {
+        setPrintModal({
+          orderId,
+          orderNumber,
+          status: 'print_failed',
+          failedJobs: stillFailed,
+        });
+        showToast('error', `Order #${orderNumber} still failed to print`);
+      } else {
+        setPrintModal({
+          orderId,
+          orderNumber,
+          status: 'printing',
+          failedJobs: [],
+        });
+      }
+    } catch (err) {
+      showToast('error', err.message || 'Reprint failed');
+    } finally {
+      setReprinting(false);
+      refreshFailedJobs();
+    }
+  }, [printModal, refreshFailedJobs, reprinting, showToast, waitForPrintJobs]);
+
   const handleConfirmPlaceOrder = async () => {
+    if (placingRef.current) return;
     if (!validateBeforeReview()) return;
 
     const payload = {
@@ -638,14 +724,36 @@ export default function PosPage({ user, onLogout }) {
       })),
     };
 
+    placingRef.current = true;
+    setPlacing(true);
+    let created;
     try {
-      setSubmitting(true);
-      const created = await api.createOrder(payload);
-      setReviewOpen(false);
-      setMobileCartOpen(false);
-      setOrderSuccess(created);
-      resetOrderForm();
+      created = await api.createOrder(payload);
+    } catch (err) {
+      const msg = err.message || 'Failed to place order';
+      setValidationError(msg);
+      showToast('error', msg);
+      placingRef.current = false;
+      setPlacing(false);
+      return;
+    }
 
+    placingRef.current = false;
+    setPlacing(false);
+
+    latestOrderIdRef.current = created.id;
+
+    // The order is saved now: clear the cart even if a slip fails to print
+    setReviewOpen(false);
+    setMobileCartOpen(false);
+    setOrderSuccess(created);
+    // Drop a previous order's slip warning so it cannot be mistaken for this one
+    setPrintModal(null);
+    resetOrderForm();
+
+    // Only admins get the toast: it carries the Undo action. For cashiers the
+    // popup plus the live print bar already say the order was placed.
+    if (isAdmin) {
       showToast(
         'success',
         `Order #${created.order_no} placed (${formatPrice(created.total)})`,
@@ -655,15 +763,51 @@ export default function PosPage({ user, onLogout }) {
           total: created.total,
         }
       );
+    }
 
+    refreshFailedJobs();
+    refreshOrdersAndSales();
+
+    // Read the order back to see how the receipt and kitchen slip printed
+    try {
+      const checked = await waitForPrintJobs(created.id);
+      // A newer order was placed while this check was polling: ignore the result
+      if (latestOrderIdRef.current !== created.id) return;
+      if (checked) {
+        setOrderSuccess(checked);
+        const jobs = checked.print_jobs || [];
+        const failedPrintJobs = jobs.filter((job) => job.status === 'failed');
+        const orderNumber = checked.order_no ?? created.order_no;
+        const everythingPrinted =
+          jobs.length > 0 && jobs.every((job) => job.status === 'printed');
+
+        if (failedPrintJobs.length > 0) {
+          setPrintModal({
+            orderId: checked.id,
+            orderNumber,
+            status: 'print_failed',
+            failedJobs: failedPrintJobs,
+          });
+        } else if (everythingPrinted) {
+          setPrintModal({
+            orderId: checked.id,
+            orderNumber,
+            status: 'success',
+            failedJobs: [],
+          });
+        } else {
+          // Slips still pending: the cashier still gets an answer
+          setPrintModal({
+            orderId: checked.id,
+            orderNumber,
+            status: 'printing',
+            failedJobs: [],
+          });
+        }
+      }
       refreshFailedJobs();
-      refreshOrdersAndSales();
-    } catch (err) {
-      const msg = err.message || 'Failed to place order';
-      setValidationError(msg);
-      showToast('error', msg);
-    } finally {
-      setSubmitting(false);
+    } catch {
+      // The order is already saved; a failed print check must not lose it
     }
   };
 
@@ -722,7 +866,7 @@ export default function PosPage({ user, onLogout }) {
         activeView === 'menu' &&
         isOrderValid &&
         !isOffline &&
-        !submitting
+        !placing
       ) {
         e.preventDefault();
         handleStartOrderReview();
@@ -740,7 +884,7 @@ export default function PosPage({ user, onLogout }) {
     mobileCartOpen,
     reviewOpen,
     search,
-    submitting,
+    placing,
   ]);
 
   const handleReprint = useCallback(
@@ -827,7 +971,7 @@ export default function PosPage({ user, onLogout }) {
     onDiscardHeldOrder: handleDiscardHeldOrder,
     validationError,
     isOrderValid,
-    submitting,
+    submitting: placing,
     isOffline,
     onPlaceOrder: handleStartOrderReview,
     onIncrement: handleIncrement,
@@ -1211,7 +1355,7 @@ export default function PosPage({ user, onLogout }) {
         subtotal={subtotal}
         total={total}
         cashReceived={cashReceived}
-        submitting={submitting}
+        submitting={placing}
         onBack={() => setReviewOpen(false)}
         onConfirm={handleConfirmPlaceOrder}
       />
@@ -1220,6 +1364,23 @@ export default function PosPage({ user, onLogout }) {
         open={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
       />
+
+      {/* Order placed / slip failed popup */}
+      {printModal && (
+        <SuccessModal
+          status={printModal.status}
+          orderNumber={printModal.orderNumber}
+          failed={printModal.failedJobs.map((job) =>
+            job.printer === 'cashier' ? 'receipt' : job.printer
+          )}
+          reprinting={reprinting}
+          onReprint={handleModalReprint}
+          onClose={() => {
+            if (reprinting) return;
+            setPrintModal(null);
+          }}
+        />
+      )}
     </div>
   );
 }
