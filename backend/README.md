@@ -13,6 +13,7 @@ For installing on the restaurant PC, follow `docs/DEPLOYMENT.md`. For restoring 
    psql -U postgres -d restaurant_pos -f ../docs/migrations/001_print_jobs_last_attempt.sql
    psql -U postgres -d restaurant_pos -f ../docs/migrations/002_menu_items_archived.sql
    psql -U postgres -d restaurant_pos -f ../docs/migrations/003_users_token_version.sql
+   psql -U postgres -d restaurant_pos -f ../docs/migrations/004_orders_amount_received.sql
 ```
    Do not skip the migrations: without them login and printing will not work.
 3. `cp .env.example .env` and fill in `DATABASE_URL` and `JWT_SECRET` (long random text, at least 32 characters). Never commit `.env`.
