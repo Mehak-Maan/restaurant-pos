@@ -5,6 +5,7 @@ import {
   formatPrice,
   getPriceDisplay,
   isItemVisibleOnCashierMenu,
+  isPricedVariant,
 } from '../menuPricing.js';
 
 const TAB_POPULAR = 'popular';
@@ -108,10 +109,11 @@ function MenuItemCard({
   onTap,
   onQuickSelectVariant,
 }) {
-  const availableVariants = item.variants.filter((v) => v.is_available !== false);
+  const pricedVariants = (item.variants || []).filter(isPricedVariant);
+  const availableVariants = pricedVariants.filter((v) => v.is_available !== false);
   const isSoldOut = item.is_available === false || availableVariants.length === 0;
-  const hasMultipleVariants = item.variants.length > 1;
-  const singleVariant = item.variants.length === 1 ? item.variants[0] : null;
+  const hasMultipleVariants = pricedVariants.length > 1;
+  const singleVariant = pricedVariants.length === 1 ? pricedVariants[0] : null;
 
   return (
     <div
@@ -202,7 +204,7 @@ function MenuItemCard({
           </span>
           {hasMultipleVariants && !isSoldOut && (
             <span className="md:hidden text-[11px] font-semibold text-[var(--pos-muted)]">
-              {item.variants.length} sizes
+              {pricedVariants.length} sizes
             </span>
           )}
         </div>
@@ -213,7 +215,7 @@ function MenuItemCard({
             className="hidden md:flex flex-wrap gap-1.5"
             onClick={(e) => e.stopPropagation()}
           >
-            {item.variants.map((variant) => {
+            {pricedVariants.map((variant) => {
               const vAvailable = variant.is_available !== false;
               const vQty = qtyByVariantId.get(variant.id) || 0;
               return (
@@ -481,11 +483,12 @@ export default function MenuScreen({
   }, [activeTab, isSearching, menu.deals, normalizedQuery]);
 
   const handleItemTap = (item) => {
-    const availableVariants = item.variants.filter((v) => v.is_available !== false);
+    const pricedVariants = (item.variants || []).filter(isPricedVariant);
+    const availableVariants = pricedVariants.filter((v) => v.is_available !== false);
     if (item.is_available === false || availableVariants.length === 0) return;
 
-    if (item.variants.length === 1) {
-      onSelectVariant(item, item.variants[0]);
+    if (pricedVariants.length === 1) {
+      onSelectVariant(item, pricedVariants[0]);
       return;
     }
 
