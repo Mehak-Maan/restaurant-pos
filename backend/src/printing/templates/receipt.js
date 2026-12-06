@@ -64,11 +64,18 @@ export function buildReceipt(order = {}, settings = {}) {
   // Items
   for (const item of order.items || []) {
     const fullName = formatSlipItemName(item);
+    const qty = Number(item.qty ?? 1);
     const qtyRaw = String(item.qty ?? 1);
     const qtyStr = qtyRaw.padStart(QTY_COL_WIDTH, ' ');
-    const amtRaw = formatMoney(
-      item.line_total ?? Number(item.qty || 1) * Number(item.unit_price || 0)
-    );
+    const unitPrice =
+      item.unit_price !== undefined && item.unit_price !== null
+        ? Number(item.unit_price)
+        : item.price !== undefined && item.price !== null
+          ? Number(item.price)
+          : item.line_total !== undefined && item.line_total !== null && qty > 0
+            ? Number(item.line_total) / qty
+            : 0;
+    const amtRaw = formatMoney(item.line_total ?? qty * unitPrice);
     const amtStr = amtRaw.padStart(AMOUNT_COL_WIDTH, ' ');
     const wrapped = wrapText(fullName, NAME_COL_WIDTH);
     const nameLines = wrapped.length > 0 ? wrapped : ['Item'];
@@ -80,6 +87,10 @@ export function buildReceipt(order = {}, settings = {}) {
 
     for (let i = 1; i < nameLines.length; i++) {
       lines.push(nameLines[i]);
+    }
+
+    if (qty > 1) {
+      lines.push(`  @ ${formatMoney(unitPrice)} each`);
     }
   }
 

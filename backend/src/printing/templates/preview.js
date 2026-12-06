@@ -75,7 +75,75 @@ const extraSampleOrder = {
   ],
 };
 
-for (const order of [...orders, extraSampleOrder]) {
+const unitPriceSampleOrder = {
+  id: 4,
+  order_date: '2026-12-06',
+  order_no: 4,
+  order_type: 'dine_in',
+  table_no: '9',
+  cashier_name: 'Rabia',
+  status: 'completed',
+  subtotal: 11900.0,
+  discount: 0,
+  tax_percent: 0,
+  tax_amount: 0,
+  service_charge: 0,
+  delivery_charge: 0,
+  total: 11900.0,
+  payment_method: 'cash',
+  payment_status: 'paid',
+  amount_received: 12000.0,
+  items: [
+    {
+      variant_id: 80,
+      item_name: 'Cold Drink',
+      variant_name: '1.5 Litre',
+      qty: 1,
+      unit_price: 200.0,
+      line_total: 200.0,
+      notes: null,
+    },
+    {
+      variant_id: 59,
+      item_name: 'Zinger Burger',
+      variant_name: 'Regular',
+      qty: 2,
+      unit_price: 350.0,
+      line_total: 700.0,
+      notes: null,
+    },
+    {
+      variant_id: 102,
+      item_name: 'Tikka Pizza',
+      variant_name: 'Large',
+      qty: 3,
+      unit_price: 1000.0,
+      line_total: 3000.0,
+      notes: null,
+    },
+    {
+      variant_id: 999,
+      item_name: 'Khan Dera Special Stuffed Crust Malai Boti Pizza',
+      variant_name: 'XL',
+      qty: 2,
+      unit_price: 1950.0,
+      line_total: 3900.0,
+      notes: null,
+    },
+    {
+      deal_id: 4,
+      item_name: 'Deal 4',
+      variant_name: 'Deal',
+      qty: 2,
+      unit_price: 2050.0,
+      line_total: 4100.0,
+      notes: '1 Fajita, 1 Tikka',
+      deal_items: ['2 Medium Pizza', '1 Litre Drink'],
+    },
+  ],
+};
+
+for (const order of [...orders, extraSampleOrder, unitPriceSampleOrder]) {
   const receipt = buildReceipt(order, settings);
   const kitchen = buildKitchenTicket(order);
 
