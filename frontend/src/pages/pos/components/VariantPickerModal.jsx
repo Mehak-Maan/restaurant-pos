@@ -1,9 +1,6 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
-
-function formatPrice(amount) {
-  return `Rs ${Number(amount).toLocaleString('en-PK')}`;
-}
+import { formatPrice, isPricedVariant } from '../menuPricing.js';
 
 export default function VariantPickerModal({ item, onSelect, onClose }) {
   useEffect(() => {
@@ -16,6 +13,8 @@ export default function VariantPickerModal({ item, onSelect, onClose }) {
   }, [item, onClose]);
 
   if (!item) return null;
+
+  const pricedVariants = (item.variants || []).filter(isPricedVariant);
 
   return (
     <div
@@ -53,38 +52,53 @@ export default function VariantPickerModal({ item, onSelect, onClose }) {
           </button>
         </div>
 
-        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[65vh] overflow-y-auto bg-[var(--pos-bg)]">
-          {item.variants.map((variant) => {
-            const isAvailable = variant.is_available !== false;
-            return (
-              <button
-                key={variant.id}
-                type="button"
-                disabled={!isAvailable}
-                onClick={() => onSelect(item, variant)}
-                className={`flex items-center justify-between sm:flex-col sm:items-start gap-2 p-4 min-h-[64px] rounded-2xl border text-left transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
-                  isAvailable
-                    ? 'border-[var(--pos-border)] bg-[var(--pos-card)] shadow-sm hover:border-[#EA580C] hover:shadow-md active:scale-[0.98] cursor-pointer'
-                    : 'border-[var(--pos-border)] bg-[var(--pos-surface)] text-[var(--pos-muted)] opacity-55 cursor-not-allowed'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-bold text-[var(--pos-text)]">
-                    {variant.variant_name}
-                  </span>
-                  {!isAvailable && (
-                    <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
-                      Sold out
+        {pricedVariants.length === 0 ? (
+          <div className="p-6 text-center bg-[var(--pos-bg)] space-y-3">
+            <p className="text-sm font-semibold text-[var(--pos-muted)]">
+              No priced sizes are available for this item.
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 px-5 rounded-xl bg-[var(--pos-card)] border border-[var(--pos-border)] hover:border-[#EA580C] text-sm font-bold text-[var(--pos-text)] cursor-pointer transition duration-150"
+            >
+              Close
+            </button>
+          </div>
+        ) : (
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[65vh] overflow-y-auto bg-[var(--pos-bg)]">
+            {pricedVariants.map((variant) => {
+              const isAvailable = variant.is_available !== false;
+              return (
+                <button
+                  key={variant.id}
+                  type="button"
+                  disabled={!isAvailable}
+                  onClick={() => onSelect(item, variant)}
+                  className={`flex items-center justify-between sm:flex-col sm:items-start gap-2 p-4 min-h-[64px] rounded-2xl border text-left transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
+                    isAvailable
+                      ? 'border-[var(--pos-border)] bg-[var(--pos-card)] shadow-sm hover:border-[#EA580C] hover:shadow-md active:scale-[0.98] cursor-pointer'
+                      : 'border-[var(--pos-border)] bg-[var(--pos-surface)] text-[var(--pos-muted)] opacity-55 cursor-not-allowed'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-base font-bold text-[var(--pos-text)]">
+                      {variant.variant_name}
                     </span>
-                  )}
-                </div>
-                <span className="text-lg font-extrabold text-[#EA580C]">
-                  {formatPrice(variant.price)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                    {!isAvailable && (
+                      <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                        Sold out
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-lg font-extrabold text-[#EA580C]">
+                    {formatPrice(variant.price)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
