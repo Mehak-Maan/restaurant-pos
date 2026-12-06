@@ -3,10 +3,10 @@
 React + Vite + Tailwind CSS. One app, two areas:
 - `/pos`: cashier screen, code in `src/pages/pos` (Rabia)
 - `/admin`: admin panel, code in `src/pages/admin` (Zeenat)
-- Shared pieces (buttons, tables, layout) go in `src/components`. Tell each other before changing a shared file.
+- Shared pieces (buttons, tables, layout, `BrandFooter`) go in `src/components`. Tell each other before changing a shared file.
 
 ## Setup
-```
+```powershell
 cd frontend
 cp .env.example .env
 npm install
@@ -16,6 +16,14 @@ Open http://localhost:5173/pos and http://localhost:5173/admin.
 To open it on a phone: connect the phone to the same WiFi and use the Network address Vite prints.
 
 ## Mock data
-`VITE_USE_MOCK=true` in `.env` means the app reads the JSON files in `src/mock` instead of the real backend,
-so you can build screens before the backend is ready. Always call the API through `src/api/index.js`.
-When Mehak's backend is ready, set `VITE_USE_MOCK=false`. The mock files have the same shape as the real API.
+- By default, `src/api/index.js` runs in mock mode (`VITE_USE_MOCK !== 'false'`), reading JSON files in `src/mock/` so screens work without a backend.
+- Always call the API through `src/api/index.js`.
+- Set `VITE_USE_MOCK=false` (in `.env` or environment before `npm run build` / `npm run dev`) to connect to the live backend (`/api/...`).
+
+## Scripts
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start Vite dev server (proxies `/api` to `localhost:4000`) |
+| `npm run build` | Production build + PWA assets into `dist/` |
+| `npm test` | Run Vitest unit/component tests (`vitest run`) |
+| `npm run test:e2e` | Run Playwright browser tests (runs against mock mode) |
