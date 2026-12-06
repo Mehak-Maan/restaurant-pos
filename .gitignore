@@ -1,1 +1,7 @@
 .vscode/
+.env
+backup.sql
+pos-tests/
+print-output/
+*AGENT_PROMPT*.md
+
