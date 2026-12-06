@@ -48,7 +48,7 @@ function resolveKitchenPrinterIp(settings) {
 /**
  * Sends one slip to a printer.
  * @param {'cashier'|'kitchen'} printer
- * @param {string[]} lines  slip text, max 48 characters per line (80mm paper)
+ * @param {string[]} lines  slip text, max 42 characters per line (80mm paper)
  * @param {Record<string, string>|null} settings  optional settings map
  * Throws on failure, so the print worker can mark the job 'failed' and retry.
  */
