@@ -446,11 +446,13 @@ export default function MenuScreen({
       (c) => String(c.id) === activeTab
     );
     return selectedCategory
-      ? selectedCategory.items.map((item) => ({
-          ...item,
-          _categoryName: selectedCategory.name,
-          _categoryEmoji: getCategoryEmoji(selectedCategory.name),
-        }))
+      ? selectedCategory.items
+          .filter(isItemVisibleOnCashierMenu)
+          .map((item) => ({
+            ...item,
+            _categoryName: selectedCategory.name,
+            _categoryEmoji: getCategoryEmoji(selectedCategory.name),
+          }))
       : [];
   }, [
     activeTab,
@@ -527,7 +529,7 @@ export default function MenuScreen({
       id: String(cat.id),
       label: cat.name,
       emoji: getCategoryEmoji(cat.name),
-      count: cat.items.length,
+      count: cat.items.filter(isItemVisibleOnCashierMenu).length,
       isDeals: false,
     })),
   ];
