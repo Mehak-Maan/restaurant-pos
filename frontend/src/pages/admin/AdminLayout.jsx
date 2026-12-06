@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { api } from '../../api';
-import { ChangePasswordModal, ToastProvider } from '../../components';
+import { BrandFooter, ChangePasswordModal, ToastProvider } from '../../components';
 import { useTheme } from '../pos/useTheme.js';
 
 const NAV_ITEMS = [
@@ -218,17 +218,21 @@ export default function AdminLayout({ user, onLogout }) {
                 </div>
                 {renderNavLinks(() => setSidebarOpen(false))}
               </div>
-              <div className="pt-4 border-t border-[var(--pos-border)] text-xs text-[var(--pos-muted)]">
-                Khan Dera Restaurant &amp; Fast Food
+              <div className="pt-4 border-t border-[var(--pos-border)] text-xs text-[var(--pos-muted)] space-y-2">
+                <p>Khan Dera Restaurant &amp; Fast Food</p>
+                <BrandFooter compact />
               </div>
             </aside>
           </div>
         )}
 
         {/* Main Content */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 overflow-y-auto">
-          <div className="max-w-6xl mx-auto">
+        <main className="flex-1 min-w-0 p-4 sm:p-6 overflow-y-auto flex flex-col">
+          <div className="max-w-6xl w-full mx-auto flex-1">
             <Outlet />
+          </div>
+          <div className="max-w-6xl w-full mx-auto mt-8 pt-4 border-t border-[var(--pos-border)]">
+            <BrandFooter />
           </div>
         </main>
       </div>

@@ -1,3 +1,4 @@
+export { default as BrandFooter } from './BrandFooter.jsx';
 export { default as Button } from './Button.jsx';
 export { default as Card } from './Card.jsx';
 export { default as CashierSalesCard } from './CashierSalesCard.jsx';
