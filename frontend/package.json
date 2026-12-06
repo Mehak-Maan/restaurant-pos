@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:bun": "bun test"
+    "test:bun": "bun test src/pages/pos/menuPricing.test.js src/pages/pos/heldOrdersStorage.test.js src/pages/pos/components/MenuScreen.test.jsx"
   },
   "dependencies": {
     "lucide-react": "^1.86.0",
