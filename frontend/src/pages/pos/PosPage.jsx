@@ -1358,6 +1358,14 @@ export default function PosPage({ user, onLogout }) {
         </>
       )}
 
+      {/* Footer branding */}
+      <footer className="shrink-0 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-[var(--pos-border)] bg-[var(--pos-card)] px-4 py-2 mb-[72px] md:mb-0 text-[11px] text-center text-[var(--pos-muted)]">
+        <img src="/images/genz-logo.png" alt="Gen-Z Tech" className="h-5 w-auto shrink-0" />
+        <span>
+          &copy; {new Date().getFullYear()} Gen-Z Tech. All rights reserved. &middot; Powered by Gen-Z Tech
+        </span>
+      </footer>
+
       {/* Review before placing modal */}
       <OrderConfirmModal
         open={reviewOpen}

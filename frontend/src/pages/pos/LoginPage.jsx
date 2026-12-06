@@ -134,12 +134,14 @@ export default function LoginPage({ onLoginSuccess }) {
             <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
           </button>
 
-          {api.isMock && (
-            <p className="text-xs text-center text-[var(--pos-muted)] pt-1">
-              Mock mode active · roles: admin, cashier
-            </p>
-          )}
         </form>
+
+        <footer className="mt-6 pt-4 border-t border-[var(--pos-border)] flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-center text-[var(--pos-muted)]">
+          <img src="/images/genz-logo.png" alt="Gen-Z Tech" className="h-4 w-auto shrink-0" />
+          <span>
+            &copy; {new Date().getFullYear()} Gen-Z Tech. All rights reserved. &middot; Powered by Gen-Z Tech
+          </span>
+        </footer>
       </div>
     </div>
   );
