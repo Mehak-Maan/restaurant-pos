@@ -279,4 +279,26 @@ test.describe('Admin flow (mock mode)', () => {
     await expect(page).toHaveURL(/\/admin\/reports$/);
     await expect(page.getByRole('heading', { name: /Monthly Report/i })).toBeVisible();
   });
+
+  test('Z-report displays cash refunds and card refunds in POS Close Shift and Admin Sales History', async ({
+    page,
+  }) => {
+    await signIn(page, ADMIN);
+    await page.getByRole('link', { name: 'Sales History' }).first().click();
+    await expect(page).toHaveURL(/\/admin\/sales$/);
+
+    const salesZCard = page.getByTestId('zreport-card').first();
+    await expect(salesZCard).toBeVisible();
+    await expect(salesZCard.getByTestId('zreport-cash-sales-gross')).toBeVisible();
+    await expect(salesZCard.getByTestId('zreport-cash-refunds')).toBeVisible();
+    await expect(salesZCard.getByTestId('zreport-card-refunds')).toBeVisible();
+    await expect(salesZCard.getByTestId('zreport-expected-cash')).toBeVisible();
+
+    await page.goto('/pos');
+    await page.getByRole('button', { name: 'Close Shift' }).click();
+    const posZCard = page.getByTestId('zreport-card').first();
+    await expect(posZCard).toBeVisible();
+    await expect(posZCard.getByTestId('zreport-cash-refunds')).toBeVisible();
+    await expect(posZCard.getByTestId('zreport-card-refunds')).toBeVisible();
+  });
 });

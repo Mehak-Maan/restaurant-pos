@@ -5,21 +5,36 @@ For installing on the restaurant PC, follow `docs/DEPLOYMENT.md`. For restoring 
 
 ## Setup (development)
 1. Install Node.js LTS and PostgreSQL (both free).
-2. Create the database and load the schema, menu and migrations, in this order:
-```
+2. Create the database and load the schema and starter menu in order:
+   ```powershell
    createdb -U postgres restaurant_pos
    psql -U postgres -d restaurant_pos -f ../docs/schema.sql
    psql -U postgres -d restaurant_pos -f ../docs/seed_menu.sql
-   psql -U postgres -d restaurant_pos -f ../docs/migrations/001_print_jobs_last_attempt.sql
-   psql -U postgres -d restaurant_pos -f ../docs/migrations/002_menu_items_archived.sql
-   psql -U postgres -d restaurant_pos -f ../docs/migrations/003_users_token_version.sql
-   psql -U postgres -d restaurant_pos -f ../docs/migrations/004_orders_amount_received.sql
-   psql -U postgres -d restaurant_pos -f ../docs/migrations/005_print_jobs_cancelled.sql
-```
-   Do not skip the migrations: without them login and printing will not work.
+   ```
 3. `cp .env.example .env` and fill in `DATABASE_URL` and `JWT_SECRET` (long random text, at least 32 characters). Never commit `.env`.
-4. `npm install` then `npm run dev`.
-5. Open http://localhost:4000/api/health. It should say `"db":"connected"`.
+4. Install packages and apply all sorted SQL migrations (`001`–`012` from `docs/migrations/`, tracked in `schema_migrations`):
+   ```powershell
+   npm install
+   npm run migrate -- --status   # inspect applied vs pending migrations
+   npm run migrate               # apply pending migrations safely (1 transaction each)
+   ```
+   Do not skip `npm run migrate`: without migrations login, printing, shifts, and refunds will not work. On existing databases where old filenames (`001`–`010`) were applied manually without `schema_migrations`, `npm run migrate` detects them and marks them as baseline without re-running failing DDL.
+
+   Migration files (`docs/migrations/`):
+   - `001_print_jobs_last_attempt.sql`
+   - `002_menu_items_archived.sql`
+   - `003_users_token_version.sql`
+   - `004_orders_amount_received.sql`
+   - `005_order_serial_no.sql`
+   - `006_print_jobs_cancelled.sql`
+   - `007_remove_online_payment.sql`
+   - `008_job_type_cancel_reason.sql`
+   - `009_payment_status_refunded.sql`
+   - `010_shifts.sql`
+   - `011_shift_id_on_orders.sql`
+   - `012_orders_cancelled_at.sql`
+5. Start the server: `npm run dev`
+6. Open http://localhost:4000/api/health. It should say `"db":"connected"`.
 
 ## Settings in `.env`
 | Key | Meaning |

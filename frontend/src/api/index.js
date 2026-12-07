@@ -413,19 +413,170 @@ function mockUpdateOrderStatus(id, status) {
   }
   const existing = mockOrders[index];
   const wasPaid = status === 'cancelled' && existing.payment_status === 'paid';
-  const refundAmount = wasPaid ? Number(existing.total || 0) : 0;
+  const openShift = mockShifts.find((s) => s.status === 'open') || mockShifts[mockShifts.length - 1];
   const updated = {
     ...existing,
     status,
-    ...(wasPaid ? { payment_status: 'refunded', amount_received: 0 } : {}),
+    ...(status === 'cancelled'
+      ? { cancelled_at: new Date().toISOString(), cancelled_shift_id: openShift?.id ?? 1 }
+      : {}),
   };
   mockOrders[index] = updated;
   const result = cloneOrder(updated);
-  if (wasPaid) {
-    result.refund_warning = `Paid order cancelled - refund of Rs ${refundAmount} required`;
-    result.refund_amount = refundAmount;
+  if (status === 'cancelled') {
+    result.was_paid = wasPaid;
   }
   return wait(result);
+}
+
+const mockShifts = [
+  {
+    id: 1,
+    opened_at: new Date().toISOString(),
+    closed_at: null,
+    status: 'open',
+    opening_cash: 1000,
+    closing_cash: null,
+    notes: null,
+  },
+];
+
+function computeMockShiftSummary(shift) {
+  const createdInShift = mockOrders.filter((o) => (o.shift_id ?? 1) === shift.id);
+  const cancelledInShift = mockOrders.filter(
+    (o) =>
+      o.status === 'cancelled' &&
+      (o.payment_status === 'paid' || o.payment_status === 'refunded') &&
+      (o.cancelled_shift_id ?? o.shift_id ?? 1) === shift.id
+  );
+  let salesTotal = 0;
+  let cashSalesGross = 0;
+  let cardSales = 0;
+  let discountsTotal = 0;
+  let ordersCount = 0;
+  let cancelledCount = 0;
+  for (const o of createdInShift) {
+    const total = Number(o.total || 0);
+    if (o.status === 'cancelled') {
+      cancelledCount += 1;
+      if (o.payment_method === 'cash' && (o.payment_status === 'paid' || o.payment_status === 'refunded')) {
+        cashSalesGross += total;
+      }
+      continue;
+    }
+    ordersCount += 1;
+    salesTotal += total;
+    discountsTotal += Number(o.discount || 0);
+    if (o.payment_status === 'paid') {
+      if (o.payment_method === 'cash') cashSalesGross += total;
+      else if (o.payment_method === 'card') cardSales += total;
+    }
+  }
+  let cashRefunds = 0;
+  let cardRefunds = 0;
+  for (const o of cancelledInShift) {
+    const total = Number(o.total || 0);
+    if (o.payment_method === 'cash') cashRefunds += total;
+    else if (o.payment_method === 'card') cardRefunds += total;
+  }
+  const openingCash = Number(shift.opening_cash || 0);
+  const expectedCash = openingCash + cashSalesGross - cashRefunds;
+  return {
+    salesTotal,
+    cashSalesGross,
+    cashSales: cashSalesGross,
+    cardSales,
+    cashRefunds,
+    cardRefunds,
+    refundsTotal: cashRefunds,
+    discountsTotal,
+    ordersCount,
+    cancelledCount,
+    openingCash,
+    expectedCash,
+  };
+}
+
+function mockGetShiftPreview() {
+  const openShift = mockShifts.find((s) => s.status === 'open') || null;
+  if (!openShift) return wait({ openShift: null, summary: null });
+  return wait({ openShift: { ...openShift }, summary: computeMockShiftSummary(openShift) });
+}
+
+function mockOpenShift(payload = {}) {
+  const existing = mockShifts.find((s) => s.status === 'open');
+  if (existing) return Promise.reject(new Error('A shift is already open'));
+  const created = {
+    id: mockShifts.length + 1,
+    opened_at: new Date().toISOString(),
+    closed_at: null,
+    status: 'open',
+    opening_cash: Number(payload.opening_cash ?? 0),
+    closing_cash: null,
+    notes: payload.notes || null,
+  };
+  mockShifts.push(created);
+  return wait({ ...created });
+}
+
+function mockCloseShift(payload = {}) {
+  const idx = mockShifts.findIndex((s) => s.status === 'open');
+  if (idx === -1) return Promise.reject(new Error('No open shift to close'));
+  const openShift = mockShifts[idx];
+  const summary = computeMockShiftSummary(openShift);
+  const closingCash = Number(payload.closing_cash ?? 0);
+  const variance = closingCash - summary.expectedCash;
+  const closed = {
+    ...openShift,
+    closed_at: new Date().toISOString(),
+    status: 'closed',
+    closing_cash: closingCash,
+    notes: payload.notes || openShift.notes,
+    sales_total: summary.salesTotal,
+    cash_sales: summary.cashSalesGross,
+    cash_sales_gross: summary.cashSalesGross,
+    card_sales: summary.cardSales,
+    refunds_total: summary.cashRefunds,
+    cash_refunds: summary.cashRefunds,
+    card_refunds: summary.cardRefunds,
+    discounts_total: summary.discountsTotal,
+    orders_count: summary.ordersCount,
+    cancelled_count: summary.cancelledCount,
+    expected_cash: summary.expectedCash,
+    variance,
+    summary: { ...summary, closingCash, variance },
+  };
+  mockShifts[idx] = closed;
+  return wait({
+    shift: { ...closed },
+    summary: { ...summary, expectedCash: summary.expectedCash, variance },
+    print: { ok: true },
+  });
+}
+
+function mockGetShifts() {
+  const list = [...mockShifts]
+    .reverse()
+    .map((s) => {
+      if (s.status === 'open') {
+        const sum = computeMockShiftSummary(s);
+        return {
+          ...s,
+          sales_total: sum.salesTotal,
+          cash_sales: sum.cashSalesGross,
+          cash_sales_gross: sum.cashSalesGross,
+          card_sales: sum.cardSales,
+          refunds_total: sum.cashRefunds,
+          cash_refunds: sum.cashRefunds,
+          card_refunds: sum.cardRefunds,
+          orders_count: sum.ordersCount,
+          cancelled_count: sum.cancelledCount,
+          expected_cash: sum.expectedCash,
+        };
+      }
+      return { ...s };
+    });
+  return wait(list);
 }
 
 function mockUpdateOrderPayment(id, payment) {
@@ -1292,13 +1443,13 @@ export const api = {
     return request('GET', `/reports/purchases${query ? `?${query}` : ''}`);
   },
   getShiftPreview: () =>
-    USE_MOCK ? wait({}) : request('GET', '/shifts/preview'),
+    USE_MOCK ? mockGetShiftPreview() : request('GET', '/shifts/preview'),
   openShift: (payload) =>
-    USE_MOCK ? wait({}) : request('POST', '/shifts/open', payload),
+    USE_MOCK ? mockOpenShift(payload) : request('POST', '/shifts/open', payload),
   closeShift: (payload) =>
-    USE_MOCK ? wait({}) : request('POST', '/shifts/close', payload),
+    USE_MOCK ? mockCloseShift(payload) : request('POST', '/shifts/close', payload),
   getShifts: () =>
-    USE_MOCK ? wait([]) : request('GET', '/shifts'),
+    USE_MOCK ? mockGetShifts() : request('GET', '/shifts'),
   getProfitReport: (params = {}) => {
     if (USE_MOCK) return mockGetMonthlyReport(params.year);
     const qs = new URLSearchParams();

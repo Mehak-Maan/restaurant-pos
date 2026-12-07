@@ -11,21 +11,39 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
 2. **Install PostgreSQL 18**:
    - Download from https://www.postgresql.org/download/windows/.
    - During setup, write down the **password** you choose for the `postgres` user and the **port** (normally `5432`, or `55432` if changed).
-3. **Create the database and load the schema, menu, and migrations**:
-   Open **PowerShell** and run (replace `5432` with your port if different, and replace `YOUR_PASSWORD`):
+3. **Create the database and load the schema, menu, and migrations** (follow this exact order):
+
+   **Exact Database Setup Order (for restaurant PC):**
+   1. Create the empty `restaurant_pos` database (`createdb`).
+   2. Load `docs\schema.sql` (creates tables).
+   3. Load `docs\seed_menu.sql` (loads the menu).
+   4. Configure `backend\.env` and run `npm install` then `npm run migrate` in `backend\` (applies all `001`–`012` migrations safely in order and records them in `schema_migrations`).
+
+   First, open **PowerShell** and run steps 1–3 (replace `5432` with your port if different, and replace `YOUR_PASSWORD`):
 
    ```powershell
    $env:PGPASSWORD = "YOUR_PASSWORD"   # PowerShell. In Command Prompt use: set PGPASSWORD=YOUR_PASSWORD
    & "C:\Program Files\PostgreSQL\18\bin\createdb.exe" -U postgres -h 127.0.0.1 -p 5432 restaurant_pos
    & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\schema.sql"
    & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\seed_menu.sql"
-   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\001_print_jobs_last_attempt.sql"
-   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\002_menu_items_archived.sql"
-   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\003_users_token_version.sql"
-   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\004_orders_amount_received.sql"
-   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\005_order_serial_no.sql"
    Remove-Item Env:PGPASSWORD   # clear the password when done
    ```
+
+   Then configure `backend\.env` in Section 2 and run `npm run migrate` (step 4). You do **not** need to run the `.sql` files in `docs\migrations\` manually — `npm run migrate` tracks them in `schema_migrations`, safely handles older databases that already applied earlier filenames, and stops on the first error if anything goes wrong.
+
+   Migrations applied in order (`001`–`012`):
+   - `001_print_jobs_last_attempt.sql` — print retry timestamp
+   - `002_menu_items_archived.sql` — menu item archiving (`is_archived`)
+   - `003_users_token_version.sql` — JWT revocation (`token_version`)
+   - `004_orders_amount_received.sql` — cash received & change tracking
+   - `005_order_serial_no.sql` — non-resetting global `serial_no` on orders
+   - `006_print_jobs_cancelled.sql` — `'cancelled'` print job status & `job_type`
+   - `007_remove_online_payment.sql` — restrict payments to `cash` / `card`
+   - `008_job_type_cancel_reason.sql` — kitchen cancel slip type & `cancellation_reason`
+   - `009_payment_status_refunded.sql` — `'refunded'` option in `payment_status`
+   - `010_shifts.sql` — `shifts` table for Z-report shift open/close
+   - `011_shift_id_on_orders.sql` — link orders to shifts (`shift_id`)
+   - `012_orders_cancelled_at.sql` — cancellation timestamp & shift (`cancelled_at`, `cancelled_shift_id`) for Z-report refunds
 
 ---
 
@@ -54,10 +72,12 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
    > **Important:** In production (`NODE_ENV=production`), `JWT_SECRET` **must** be at least 32 characters long and not the default value, or the server will refuse to start. You can generate one with:
    > `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
 
-3. Install backend dependencies:
+3. Install backend dependencies and run database migrations:
    ```powershell
    cd C:\restaurant-pos\backend
    npm install
+   npm run migrate -- --status   # check which migrations are pending
+   npm run migrate               # apply pending migrations (001-012)
    ```
 
 4. Build the frontend so the backend serves `/pos` and `/admin` directly on port `4000`:

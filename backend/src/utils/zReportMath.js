@@ -1,0 +1,117 @@
+import { roundMoney, toNumber } from './helpers.js';
+
+/**
+ * Z-report refund policy flag (pending final client confirmation: "cancel par cash wapas hota hai?"):
+ * When true, cancelled orders whose payment_status remained 'paid' (PR #20) count as refunds
+ * in the shift when they were cancelled (cash refunds reduce cash drawer; card refunds stay separate).
+ * Flip to false if cancelled-paid orders should NOT reduce the drawer unless explicitly 'refunded'.
+ */
+export const COUNT_CANCELLED_PAID_AS_REFUND = true;
+
+function isPaidOrRefunded(paymentStatus) {
+  return paymentStatus === 'paid' || paymentStatus === 'refunded';
+}
+
+function shouldCountAsRefund(order, countCancelledPaidAsRefund) {
+  if (order.payment_status === 'refunded') return true;
+  if (countCancelledPaidAsRefund && order.status === 'cancelled' && order.payment_status === 'paid') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Pure Z-report summary calculation for a shift:
+ * - salesTotal: non-cancelled orders created in this shift (excludes cancelled orders; no double-deduction).
+ * - cashSalesGross: ALL cash-paid orders created in this shift, including ones later cancelled
+ *   (so cashRefunds can be subtracted without double-deducting cancelled orders).
+ * - cashRefunds: paid/refunded cash orders cancelled during THIS shift (cross-shift safe).
+ * - cardRefunds: paid/refunded card orders cancelled during THIS shift (tracked for card machine, NOT subtracted from drawer).
+ * - expectedCash: openingCash + cashSalesGross - cashRefunds.
+ */
+export function calculateShiftZReport({
+  shiftOrders = [],
+  cancelledOrdersInShift = [],
+  openingCash = 0,
+  countCancelledPaidAsRefund = COUNT_CANCELLED_PAID_AS_REFUND,
+}) {
+  let salesTotal = 0;
+  let cashSalesGross = 0;
+  let cashSalesNet = 0;
+  let cardSales = 0;
+  let onlineSales = 0;
+  let discountsTotal = 0;
+  let ordersCount = 0;
+  let cancelledCount = 0;
+
+  for (const o of shiftOrders) {
+    const total = toNumber(o.total) || 0;
+    const discount = toNumber(o.discount) || 0;
+    const paidCash = o.payment_method === 'cash' && isPaidOrRefunded(o.payment_status);
+
+    if (o.status === 'cancelled') {
+      cancelledCount += 1;
+      if (paidCash) {
+        // Cash entered the drawer when originally paid in this shift; refund is deducted via cashRefunds
+        // in the shift where cancellation occurred.
+        cashSalesGross += total;
+      }
+      // Cancelled orders are excluded from salesTotal and discountsTotal.
+      continue;
+    }
+
+    ordersCount += 1;
+    salesTotal += total;
+    discountsTotal += discount;
+
+    if (o.payment_status === 'paid') {
+      if (o.payment_method === 'cash') {
+        cashSalesGross += total;
+        cashSalesNet += total;
+      } else if (o.payment_method === 'card') {
+        cardSales += total;
+      } else if (o.payment_method === 'online') {
+        onlineSales += total;
+      }
+    }
+  }
+
+  let cashRefunds = 0;
+  let cardRefunds = 0;
+
+  for (const o of cancelledOrdersInShift) {
+    if (!shouldCountAsRefund(o, countCancelledPaidAsRefund)) continue;
+    const total = toNumber(o.total) || 0;
+    if (o.payment_method === 'cash') {
+      cashRefunds += total;
+    } else if (o.payment_method === 'card') {
+      cardRefunds += total;
+    }
+  }
+
+  const roundedOpeningCash = roundMoney(toNumber(openingCash) || 0);
+  const roundedCashSalesGross = roundMoney(cashSalesGross);
+  const roundedCashRefunds = roundMoney(cashRefunds);
+  const roundedCardRefunds = roundMoney(cardRefunds);
+  const expectedCash = roundMoney(
+    roundedOpeningCash + roundedCashSalesGross - roundedCashRefunds
+  );
+
+  return {
+    salesTotal: roundMoney(salesTotal),
+    cashSalesGross: roundedCashSalesGross,
+    cashSalesNet: roundMoney(cashSalesNet),
+    cashSales: roundedCashSalesGross,
+    cardSales: roundMoney(cardSales),
+    onlineSales: roundMoney(onlineSales),
+    cashRefunds: roundedCashRefunds,
+    cardRefunds: roundedCardRefunds,
+    refundsTotal: roundedCashRefunds,
+    discountsTotal: roundMoney(discountsTotal),
+    ordersCount,
+    cancelledCount,
+    openingCash: roundedOpeningCash,
+    expectedCash,
+    refundPolicyApplied: countCancelledPaidAsRefund,
+  };
+}
