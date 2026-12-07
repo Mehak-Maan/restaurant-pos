@@ -9,10 +9,11 @@ export async function loadFullOrders(client, orderIds) {
 
   // Run sequentially so a single transaction PoolClient is never queried concurrently
   const ordersRes = await client.query(
-    `SELECT o.id, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, o.order_no, o.order_type,
+    `SELECT o.id, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, o.order_no, o.serial_no, o.order_type,
             o.table_no, o.customer_name, o.customer_phone, o.delivery_address, o.status,
             o.subtotal, o.discount, o.tax_percent, o.tax_amount, o.service_charge,
             o.delivery_charge, o.total, o.payment_method, o.payment_status, o.amount_received, o.notes,
+            o.cancellation_reason,
             o.created_by, u.name AS cashier_name, o.created_at
      FROM orders o
      LEFT JOIN users u ON u.id = o.created_by
@@ -63,12 +64,14 @@ export async function loadFullOrders(client, orderIds) {
     const jobs = (jobsByOrder.get(order.id) || []).map((j) => ({
       ...j,
       order_no: order.order_no,
+      serial_no: order.serial_no,
     }));
 
     orderMap.set(order.id, {
       id: order.id,
       order_date: order.order_date,
       order_no: order.order_no,
+      serial_no: order.serial_no,
       order_type: order.order_type,
       table_no: order.table_no,
       customer_name: order.customer_name,
@@ -86,6 +89,7 @@ export async function loadFullOrders(client, orderIds) {
       payment_status: order.payment_status,
       amount_received: order.amount_received === null ? null : toNumber(order.amount_received),
       notes: order.notes,
+      cancellation_reason: order.cancellation_reason ?? null,
       created_by: order.created_by ?? null,
       cashier_name: order.cashier_name ?? null,
       created_at: order.created_at,

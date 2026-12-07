@@ -12,7 +12,7 @@ import initialSettings from '../mock/settings.json';
 import initialUsers from '../mock/users.json';
 import initialExpenses from '../mock/expenses.json';
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const MOCK_ADMIN_PIN = import.meta.env.VITE_ADMIN_PIN || '1234';
 const wait = (data) => new Promise((resolve) => setTimeout(() => resolve(data), 200));
 
@@ -107,6 +107,7 @@ const extraExpenseIds = new Set();
 const mockPrintJobs = [];
 let mockPrintFailMode = 'none';
 let nextPrintJobId = 1;
+let nextSerialNo = 1;
 
 function shouldFailPrinter(printer) {
   if (mockPrintFailMode === 'both') return true;
@@ -340,6 +341,7 @@ function mockCreateOrder(payload) {
     id: nextId,
     order_date: orderDate,
     order_no: nextOrderNo,
+    serial_no: nextSerialNo++,
     order_type: payload.order_type,
     table_no: payload.order_type === 'dine_in' ? payload.table_no || null : null,
     customer_phone:
@@ -373,6 +375,7 @@ function mockCreateOrder(payload) {
       id: nextPrintJobId++,
       order_id: created.id,
       order_no: created.order_no,
+      serial_no: created.serial_no,
       printer,
       is_reprint: false,
       status: 'pending',
@@ -408,8 +411,21 @@ function mockUpdateOrderStatus(id, status) {
   if (index === -1) {
     return Promise.reject(new Error('Order not found'));
   }
-  mockOrders[index] = { ...mockOrders[index], status };
-  return wait(cloneOrder(mockOrders[index]));
+  const existing = mockOrders[index];
+  const wasPaid = status === 'cancelled' && existing.payment_status === 'paid';
+  const refundAmount = wasPaid ? Number(existing.total || 0) : 0;
+  const updated = {
+    ...existing,
+    status,
+    ...(wasPaid ? { payment_status: 'refunded', amount_received: 0 } : {}),
+  };
+  mockOrders[index] = updated;
+  const result = cloneOrder(updated);
+  if (wasPaid) {
+    result.refund_warning = `Paid order cancelled - refund of Rs ${refundAmount} required`;
+    result.refund_amount = refundAmount;
+  }
+  return wait(result);
 }
 
 function mockUpdateOrderPayment(id, payment) {
@@ -447,6 +463,7 @@ function mockReprintOrder(orderId, printer) {
     id: nextPrintJobId++,
     order_id: order.id,
     order_no: order.order_no,
+    serial_no: order.serial_no,
     printer,
     is_reprint: true,
     status: failed ? 'failed' : 'printed',
@@ -1274,6 +1291,14 @@ export const api = {
     const query = qs.toString();
     return request('GET', `/reports/purchases${query ? `?${query}` : ''}`);
   },
+  getShiftPreview: () =>
+    USE_MOCK ? wait({}) : request('GET', '/shifts/preview'),
+  openShift: (payload) =>
+    USE_MOCK ? wait({}) : request('POST', '/shifts/open', payload),
+  closeShift: (payload) =>
+    USE_MOCK ? wait({}) : request('POST', '/shifts/close', payload),
+  getShifts: () =>
+    USE_MOCK ? wait([]) : request('GET', '/shifts'),
   getProfitReport: (params = {}) => {
     if (USE_MOCK) return mockGetMonthlyReport(params.year);
     const qs = new URLSearchParams();

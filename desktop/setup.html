@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Restaurant POS - Setup</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --navy: #0b1a33;
+        --navy-soft: #12264a;
+        --orange: #f59e0b;
+        --orange-dark: #d97706;
+        --text: #0f172a;
+        --muted: #64748b;
+        --border: #e2e8f0;
+        --danger: #dc2626;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+        background: radial-gradient(circle at top, #16305a 0%, var(--navy) 60%);
+        color: var(--text);
+      }
+      .card {
+        width: 100%;
+        max-width: 490px;
+        background: #ffffff;
+        border-radius: 18px;
+        padding: 28px 28px 24px;
+        box-shadow: 0 24px 60px rgba(2, 8, 23, 0.35);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 16px;
+      }
+      .brand img {
+        width: 56px;
+        height: 56px;
+        border-radius: 14px;
+        object-fit: cover;
+      }
+      .brand h1 {
+        margin: 0;
+        font-size: 21px;
+        line-height: 1.2;
+        color: var(--navy);
+      }
+      .brand p {
+        margin: 4px 0 0;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .intro {
+        margin: 0 0 16px;
+        padding: 11px 13px;
+        border-radius: 10px;
+        background: #fff7ed;
+        border: 1px solid #fed7aa;
+        color: #7c2d12;
+        font-size: 12.5px;
+        line-height: 1.45;
+      }
+      .alert-banner {
+        display: none;
+        margin: 0 0 14px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #991b1b;
+        font-size: 12px;
+        line-height: 1.4;
+        word-break: break-word;
+      }
+      label {
+        display: block;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #334155;
+        margin: 0 0 5px;
+      }
+      .field { margin-bottom: 12px; }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 110px;
+        gap: 10px;
+      }
+      .row-equal {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      input[type="text"],
+      input[type="password"],
+      input[type="number"] {
+        width: 100%;
+        height: 40px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        font-size: 13.5px;
+        color: var(--text);
+        outline: none;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+      input:focus {
+        border-color: var(--orange);
+        box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+      }
+      .check-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 4px 0 12px;
+        font-size: 12.5px;
+        color: #334155;
+        cursor: pointer;
+      }
+      .check-row input {
+        width: 16px;
+        height: 16px;
+        accent-color: var(--orange-dark);
+      }
+      .hint {
+        margin: 4px 0 0;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      button {
+        width: 100%;
+        height: 43px;
+        margin-top: 6px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--orange);
+        color: #1c1917;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      button:hover:not(:disabled) { background: var(--orange-dark); }
+      button:disabled { opacity: 0.65; cursor: default; }
+      .error {
+        min-height: 18px;
+        margin: 0 0 8px;
+        font-size: 12.5px;
+        color: var(--danger);
+        line-height: 1.4;
+        word-break: break-word;
+      }
+      .success {
+        display: none;
+        text-align: center;
+        padding: 18px 0 6px;
+      }
+      .success .tick {
+        width: 54px;
+        height: 54px;
+        margin: 0 auto 14px;
+        border-radius: 50%;
+        background: #dcfce7;
+        color: #15803d;
+        font-size: 28px;
+        line-height: 54px;
+        font-weight: 700;
+      }
+      .success h2 { margin: 0 0 6px; font-size: 18px; color: var(--navy); }
+      .success p { margin: 0; font-size: 13px; color: var(--muted); }
+      .footnote {
+        margin-top: 14px;
+        font-size: 11px;
+        color: var(--muted);
+        text-align: center;
+        line-height: 1.4;
+        word-break: break-all;
+      }
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <img src="build/icon.png" alt="Restaurant POS" />
+        <div>
+          <h1>Restaurant POS</h1>
+          <p id="subtitle">First-time setup</p>
+        </div>
+      </div>
+
+      <div id="db-step" class="hidden">
+        <p class="intro">
+          PostgreSQL database se connect karne ke liye details confirm karein. App apni
+          <code>.env</code> file khud save kar lega &mdash; manual file banane ki zaroorat nahi.
+        </p>
+
+        <div id="db-banner" class="alert-banner" role="alert"></div>
+
+        <form id="db-form" novalidate>
+          <div class="row">
+            <div class="field">
+              <label for="db-host">PostgreSQL Host</label>
+              <input id="db-host" type="text" value="127.0.0.1" />
+            </div>
+            <div class="field">
+              <label for="db-port">Port</label>
+              <input id="db-port" type="number" value="5432" />
+            </div>
+          </div>
+
+          <div class="row-equal">
+            <div class="field">
+              <label for="db-user">PostgreSQL User</label>
+              <input id="db-user" type="text" value="postgres" />
+            </div>
+            <div class="field">
+              <label for="db-name">Database Name</label>
+              <input id="db-name" type="text" value="restaurant_pos" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="db-password">PostgreSQL Password</label>
+            <input id="db-password" type="password" placeholder="Enter your PostgreSQL password" autofocus />
+            <p class="hint">Make sure PostgreSQL is installed and running on this PC.</p>
+          </div>
+
+          <label class="check-row">
+            <input id="db-auto-init" type="checkbox" checked />
+            <span>Create database &amp; tables automatically if missing</span>
+          </label>
+
+          <p id="db-error" class="error" role="alert"></p>
+          <button id="db-submit" type="submit">Connect &amp; Save Settings</button>
+        </form>
+
+        <p id="env-note" class="footnote"></p>
+      </div>
+
+      <div id="form-wrap" class="hidden">
+        <p class="intro">
+          Database mein koi admin account nahi mila. Pehla <strong>admin (owner)</strong>
+          account yahan banao. Baad mein cashier accounts Admin Panel &rarr; Users se
+          bana sakte hain.
+        </p>
+
+        <form id="setup-form" novalidate>
+          <div class="field">
+            <label for="name">Full name</label>
+            <input id="name" name="name" type="text" autocomplete="name" placeholder="e.g. Owner Name" />
+          </div>
+
+          <div class="field">
+            <label for="username">Username</label>
+            <input id="username" name="username" type="text" autocomplete="username" placeholder="e.g. owner" />
+            <p class="hint">3-32 characters: letters, numbers, dot, underscore, hyphen.</p>
+          </div>
+
+          <div class="field">
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" />
+          </div>
+
+          <div class="field">
+            <label for="confirm">Confirm password</label>
+            <input id="confirm" name="confirm" type="password" autocomplete="new-password" placeholder="Re-type password" />
+          </div>
+
+          <p id="error" class="error" role="alert"></p>
+          <button id="submit" type="submit">Create Admin &amp; Continue</button>
+        </form>
+
+        <p class="footnote">
+          This account will have full access to the Admin Panel and POS.
+        </p>
+      </div>
+
+      <div id="success" class="success">
+        <div class="tick">&#10003;</div>
+        <h2>Admin account created</h2>
+        <p>Opening the login page...</p>
+      </div>
+    </main>
+
+    <script>
+      const subtitleEl = document.getElementById('subtitle');
+      const dbStepEl = document.getElementById('db-step');
+      const dbBannerEl = document.getElementById('db-banner');
+      const dbForm = document.getElementById('db-form');
+      const dbErrorEl = document.getElementById('db-error');
+      const dbSubmitBtn = document.getElementById('db-submit');
+      const envNoteEl = document.getElementById('env-note');
+
+      const form = document.getElementById('setup-form');
+      const errorEl = document.getElementById('error');
+      const submitBtn = document.getElementById('submit');
+      const formWrap = document.getElementById('form-wrap');
+      const success = document.getElementById('success');
+
+      function showStep(step) {
+        if (step === 'admin') {
+          dbStepEl.classList.add('hidden');
+          formWrap.classList.remove('hidden');
+          subtitleEl.textContent = 'First-time setup - Create Admin';
+          document.getElementById('name').focus();
+        } else {
+          formWrap.classList.add('hidden');
+          dbStepEl.classList.remove('hidden');
+          subtitleEl.textContent = 'Step 1 of 2 - Database Setup';
+          document.getElementById('db-password').focus();
+        }
+      }
+
+      async function init() {
+        try {
+          const state = await window.setupAPI.getState();
+          if (state?.initialDb) {
+            document.getElementById('db-host').value = state.initialDb.host || '127.0.0.1';
+            document.getElementById('db-port').value = state.initialDb.port || '5432';
+            document.getElementById('db-user').value = state.initialDb.user || 'postgres';
+            document.getElementById('db-password').value = state.initialDb.password || '';
+            document.getElementById('db-name').value = state.initialDb.database || 'restaurant_pos';
+          }
+          if (state?.envPath) {
+            envNoteEl.textContent = `Config will be saved automatically to: ${state.envPath}`;
+          }
+          if (state?.initialError) {
+            dbBannerEl.textContent = state.initialError;
+            dbBannerEl.style.display = 'block';
+          }
+          showStep(state?.step || 'db');
+        } catch (_) {
+          showStep('db');
+        }
+      }
+
+      dbForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        dbErrorEl.textContent = '';
+        dbSubmitBtn.disabled = true;
+        dbSubmitBtn.textContent = 'Connecting & Saving...';
+
+        try {
+          const result = await window.setupAPI.configureDb({
+            host: document.getElementById('db-host').value,
+            port: document.getElementById('db-port').value,
+            user: document.getElementById('db-user').value,
+            password: document.getElementById('db-password').value,
+            database: document.getElementById('db-name').value,
+            autoInit: document.getElementById('db-auto-init').checked,
+          });
+
+          if (!result || !result.ok) {
+            dbErrorEl.textContent = (result && result.error) || 'Could not connect to database.';
+            dbSubmitBtn.disabled = false;
+            dbSubmitBtn.textContent = 'Connect & Save Settings';
+            return;
+          }
+
+          if (result.nextStep === 'admin') {
+            showStep('admin');
+          }
+        } catch (err) {
+          dbErrorEl.textContent = (err && err.message) || 'Unexpected error. Please try again.';
+          dbSubmitBtn.disabled = false;
+          dbSubmitBtn.textContent = 'Connect & Save Settings';
+        }
+      });
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        errorEl.textContent = '';
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Creating...';
+
+        try {
+          const result = await window.setupAPI.createAdmin({
+            name: document.getElementById('name').value,
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value,
+            confirmPassword: document.getElementById('confirm').value,
+          });
+
+          if (!result || !result.ok) {
+            errorEl.textContent = (result && result.error) || 'Admin account could not be created.';
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Create Admin & Continue';
+            return;
+          }
+
+          formWrap.style.display = 'none';
+          success.style.display = 'block';
+        } catch (err) {
+          errorEl.textContent = (err && err.message) || 'Unexpected error. Please try again.';
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Create Admin & Continue';
+        }
+      });
+
+      init();
+    </script>
+  </body>
+</html>

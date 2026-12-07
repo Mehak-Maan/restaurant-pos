@@ -183,6 +183,51 @@ export default function MonthlyReportPage() {
     );
   };
 
+  const handleExportYearlyCsv = () => {
+    const byYear = new Map();
+    monthly.forEach((r) => {
+      const y = String(r.month || '').slice(0, 4);
+      if (!y) return;
+      const prev = byYear.get(y) || {
+        year: y,
+        orders: 0,
+        sales: 0,
+        purchases: 0,
+        expenses: 0,
+        profit: 0,
+      };
+      const profit =
+        r.profit !== undefined
+          ? Number(r.profit)
+          : Number(r.sales || 0) -
+            Number(r.purchases || 0) -
+            Number(r.expenses || 0);
+      byYear.set(y, {
+        year: y,
+        orders: prev.orders + Number(r.orders || 0),
+        sales: prev.sales + Number(r.sales || 0),
+        purchases: prev.purchases + Number(r.purchases || 0),
+        expenses: prev.expenses + Number(r.expenses || 0),
+        profit: prev.profit + profit,
+      });
+    });
+    const rows = Array.from(byYear.values()).sort((a, b) =>
+      a.year.localeCompare(b.year)
+    );
+    downloadCsv(
+      'khan-dera-yearly-report.csv',
+      ['Year', 'Orders', 'Sales (PKR)', 'Purchases (PKR)', 'Expenses (PKR)', 'Profit (PKR)'],
+      rows.map((r) => [
+        r.year,
+        r.orders,
+        r.sales,
+        r.purchases,
+        r.expenses,
+        r.profit,
+      ])
+    );
+  };
+
   if (loading) {
     return (
       <div>
@@ -201,14 +246,24 @@ export default function MonthlyReportPage() {
         title="Monthly Report"
         subtitle="Profit = Sales - Purchases - Expenses (cancelled orders excluded)"
         actions={
-          <Button
-            variant="secondary"
-            onClick={handleExportMonthlyCsv}
-            disabled={monthly.length === 0}
-          >
-            <Download className="w-4 h-4" />
-            Export Monthly CSV
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={handleExportYearlyCsv}
+              disabled={monthly.length === 0}
+            >
+              <Download className="w-4 h-4" />
+              Export Yearly CSV
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={handleExportMonthlyCsv}
+              disabled={monthly.length === 0}
+            >
+              <Download className="w-4 h-4" />
+              Export Monthly CSV
+            </Button>
+          </div>
         }
       />
 
