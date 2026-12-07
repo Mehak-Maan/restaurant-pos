@@ -122,6 +122,8 @@ CREATE TABLE orders (
     payment_status   TEXT          NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('paid', 'unpaid', 'refunded')),
     notes            TEXT,
     cancellation_reason TEXT,
+    cancelled_at     TIMESTAMPTZ,
+    cancelled_shift_id INT           REFERENCES shifts(id),
     shift_id         INT           REFERENCES shifts(id),
     created_by       INT           REFERENCES users(id),
     created_at       TIMESTAMPTZ   NOT NULL DEFAULT now(),

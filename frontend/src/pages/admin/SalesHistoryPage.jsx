@@ -11,9 +11,11 @@ import {
   PageHeader,
   Select,
   Table,
+  ZReportCard,
   downloadCsv,
   formatOrderType,
   formatRs,
+  normalizeZReport,
 } from '../../components';
 
 function statusBadgeTone(status) {
@@ -42,13 +44,27 @@ export default function SalesHistoryPage() {
   const [cashierFilter, setCashierFilter] = useState('');
 
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [shiftPreview, setShiftPreview] = useState(null);
+  const [shifts, setShifts] = useState([]);
+  const [selectedShift, setSelectedShift] = useState(null);
+
+  const loadShifts = useCallback(async () => {
+    try {
+      const [preview, shiftList] = await Promise.all([api.getShiftPreview(), api.getShifts()]);
+      setShiftPreview(preview || null);
+      setShifts(Array.isArray(shiftList) ? shiftList : []);
+    } catch {
+      // Non-fatal: orders table remains usable even if shift query fails
+    }
+  }, []);
 
   useEffect(() => {
     api
       .getUsers()
       .then((list) => setCashiers(Array.isArray(list) ? list : []))
       .catch(() => {});
-  }, []);
+    loadShifts();
+  }, [loadShifts]);
 
   const loadOrders = useCallback(async () => {
     try {
@@ -271,6 +287,64 @@ export default function SalesHistoryPage() {
           </p>
         </div>
       </div>
+
+      {/* Shift Z-Reports */}
+      {(shiftPreview?.summary || shifts.length > 0) && (
+        <Card
+          title="Shift Z-Reports"
+          subtitle="Cash refunds deduct from drawer; card refunds are tracked separately for card machine reversal"
+          bodyClassName="p-4 space-y-4"
+        >
+          {shiftPreview?.summary && (
+            <ZReportCard
+              title={`Current Open Shift #${shiftPreview.openShift?.id ?? ''}`}
+              report={{ ...shiftPreview.openShift, ...shiftPreview.summary }}
+            />
+          )}
+
+          {shifts.filter((s) => s.status === 'closed').length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
+                Closed Shifts
+              </p>
+              <div className="divide-y divide-[var(--pos-border)] rounded-xl border border-[var(--pos-border)]">
+                {shifts
+                  .filter((s) => s.status === 'closed')
+                  .slice(0, 10)
+                  .map((s) => {
+                    const z = normalizeZReport(s);
+                    return (
+                      <div
+                        key={s.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                      >
+                        <div>
+                          <span className="font-bold">Shift #{s.id}</span>
+                          <span className="text-xs text-[var(--pos-muted)] ml-2">
+                            {s.closed_at ? new Date(s.closed_at).toLocaleString('en-PK') : '-'}
+                          </span>
+                          <p className="text-xs text-[var(--pos-muted)]">
+                            Sales {formatRs(z.salesTotal)} · Cash Gross {formatRs(z.cashSalesGross)} ·
+                            Cash Refunds {formatRs(z.cashRefunds)} · Card Refunds {formatRs(z.cardRefunds)} ·
+                            Expected {formatRs(z.expectedCash)}
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setSelectedShift(s)}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          View Z-Report
+                        </Button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Orders Table */}
       <Table
@@ -552,6 +626,28 @@ export default function SalesHistoryPage() {
                 )}
             </div>
           </div>
+        )}
+      </Modal>
+
+      {/* Shift Z-Report Modal */}
+      <Modal
+        open={Boolean(selectedShift)}
+        onClose={() => setSelectedShift(null)}
+        title={selectedShift ? `Shift #${selectedShift.id} Z-Report` : 'Z-Report'}
+        subtitle={
+          selectedShift?.closed_at
+            ? `Closed ${new Date(selectedShift.closed_at).toLocaleString('en-PK')}`
+            : ''
+        }
+        size="md"
+        footer={
+          <Button variant="secondary" onClick={() => setSelectedShift(null)}>
+            Close
+          </Button>
+        }
+      >
+        {selectedShift && (
+          <ZReportCard title={`Shift #${selectedShift.id}`} report={selectedShift} />
         )}
       </Modal>
     </div>

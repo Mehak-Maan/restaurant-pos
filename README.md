@@ -11,7 +11,7 @@ Designed to run locally on a single Windows PC using free, open-source software 
 | --- | --- | --- |
 | `backend/` | Express API, PostgreSQL queries, print worker, daily `pg_dump` backup scheduler ([backend/README.md](backend/README.md)) | Mehak |
 | `frontend/` | React + Vite + Tailwind app (`/pos` cashier & `/admin` panel) ([frontend/README.md](frontend/README.md)) | Rabia (`/pos`), Zeenat (`/admin`) |
-| `docs/` | Database schema, seed data, SQL migrations `001`–`004`, Windows deployment & restore guides | Mehak |
+| `docs/` | Database schema, seed data, SQL migrations `001`–`012`, Windows deployment & restore guides | Mehak |
 
 ---
 
@@ -27,21 +27,18 @@ Designed to run locally on a single Windows PC using free, open-source software 
 ## Quick Start (Development)
 
 ### 1. Backend (`http://localhost:4000`)
-1. Create the database and apply `docs/schema.sql`, `docs/seed_menu.sql`, and all migrations (`001`–`004`) in order (see [backend/README.md](backend/README.md)):
+1. Create the database and apply `docs/schema.sql` and `docs/seed_menu.sql`:
    ```powershell
    createdb -U postgres restaurant_pos
    psql -U postgres -d restaurant_pos -f docs/schema.sql
    psql -U postgres -d restaurant_pos -f docs/seed_menu.sql
-   psql -U postgres -d restaurant_pos -f docs/migrations/001_print_jobs_last_attempt.sql
-   psql -U postgres -d restaurant_pos -f docs/migrations/002_menu_items_archived.sql
-   psql -U postgres -d restaurant_pos -f docs/migrations/003_users_token_version.sql
-   psql -U postgres -d restaurant_pos -f docs/migrations/004_orders_amount_received.sql
    ```
-2. Configure environment and start the API:
+2. Configure environment, apply migrations (`001`–`012`), and start the API (see [backend/README.md](backend/README.md)):
    ```powershell
    cd backend
    cp .env.example .env   # fill in DATABASE_URL and JWT_SECRET (32+ chars in production)
    npm install
+   npm run migrate
    npm run dev
    ```
    Verify `http://localhost:4000/api/health` returns `"ok": true, "db": "connected"`.

@@ -532,7 +532,20 @@ router.patch('/orders/:id/status', requireAuth, requireRole('admin', 'cashier'),
         throw new HttpError(400, 'Cancelled order cannot be changed');
       }
 
-      await client.query('UPDATE orders SET status = $1 WHERE id = $2', [nextStatus, id]);
+      if (nextStatus === 'cancelled') {
+        const cancelledShiftId = await getOrCreateOpenShift(client, req.user.id);
+        await client.query(
+          `UPDATE orders
+           SET status = $1,
+               cancelled_at = now(),
+               cancelled_shift_id = $2,
+               cancellation_reason = COALESCE($3, cancellation_reason)
+           WHERE id = $4`,
+          [nextStatus, cancelledShiftId, cancelReason, id]
+        );
+      } else {
+        await client.query('UPDATE orders SET status = $1 WHERE id = $2', [nextStatus, id]);
+      }
 
       if (nextStatus === 'cancelled') {
         // Leave jobs already 'printing' or 'printed' alone; only cancel queued/failed order jobs

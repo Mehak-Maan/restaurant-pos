@@ -12,6 +12,7 @@ import {
 } from '../utils/helpers.js';
 import { printSlip } from '../printing/printers.js';
 import { buildZReport } from '../printing/templates/zReport.js';
+import { calculateShiftZReport } from '../utils/zReportMath.js';
 
 const router = Router();
 
@@ -22,55 +23,39 @@ async function getOpenShift(client) {
   return rows[0] || null;
 }
 
-// Aggregate orders stamped with the given shift_id.
-async function computeSummary(client, shiftId) {
-  const { rows } = await client.query(
-    `SELECT status, payment_method, payment_status, total, discount
-     FROM orders
-     WHERE shift_id = $1`,
-    [shiftId]
-  );
+// Aggregate orders created in the given shift plus paid orders cancelled during this shift.
+async function computeSummary(client, shift) {
+  const [{ rows: shiftOrders }, { rows: cancelledOrdersInShift }] = await Promise.all([
+    client.query(
+      `SELECT id, status, payment_method, payment_status, total, discount
+       FROM orders
+       WHERE shift_id = $1`,
+      [shift.id]
+    ),
+    client.query(
+      `SELECT id, status, payment_method, payment_status, total
+       FROM orders
+       WHERE status = 'cancelled'
+         AND payment_status IN ('paid', 'refunded')
+         AND (
+           cancelled_shift_id = $1
+           OR (
+             cancelled_shift_id IS NULL
+             AND (
+               (cancelled_at IS NOT NULL AND cancelled_at >= $2 AND ($3::timestamptz IS NULL OR cancelled_at <= $3))
+               OR (cancelled_at IS NULL AND shift_id = $1)
+             )
+           )
+         )`,
+      [shift.id, shift.opened_at, shift.closed_at || null]
+    ),
+  ]);
 
-  let salesTotal = 0;
-  let cashSales = 0;
-  let cardSales = 0;
-  let onlineSales = 0;
-  let refundsTotal = 0;
-  let discountsTotal = 0;
-  let ordersCount = 0;
-  let cancelledCount = 0;
-
-  for (const o of rows) {
-    const total = toNumber(o.total) || 0;
-    const discount = toNumber(o.discount) || 0;
-    if (o.status === 'cancelled') {
-      cancelledCount += 1;
-      if (o.payment_status === 'refunded') {
-        refundsTotal += total;
-      }
-      // cancelled-order discounts are excluded
-      continue;
-    }
-    ordersCount += 1;
-    salesTotal += total;
-    discountsTotal += discount;
-    if (o.payment_status === 'paid') {
-      if (o.payment_method === 'cash') cashSales += total;
-      else if (o.payment_method === 'card') cardSales += total;
-      else if (o.payment_method === 'online') onlineSales += total;
-    }
-  }
-
-  return {
-    salesTotal: roundMoney(salesTotal),
-    cashSales: roundMoney(cashSales),
-    cardSales: roundMoney(cardSales),
-    onlineSales: roundMoney(onlineSales),
-    refundsTotal: roundMoney(refundsTotal),
-    discountsTotal: roundMoney(discountsTotal),
-    ordersCount,
-    cancelledCount,
-  };
+  return calculateShiftZReport({
+    shiftOrders,
+    cancelledOrdersInShift,
+    openingCash: shift.opening_cash,
+  });
 }
 
 // GET /shifts/preview
@@ -81,7 +66,7 @@ router.get('/shifts/preview', requireAuth, requireRole('admin', 'cashier'), asyn
       if (!shift) {
         return { openShift: null, summary: null };
       }
-      const summary = await computeSummary(client, shift.id);
+      const summary = await computeSummary(client, shift);
       return { openShift: shift, summary };
     });
     res.json(result);
@@ -103,8 +88,8 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
       }
       const openingCash = toNumber(shift.opening_cash) || 0;
 
-      const summary = await computeSummary(client, shift.id);
-      const expectedCash = roundMoney(openingCash + summary.cashSales - summary.refundsTotal);
+      const summary = await computeSummary(client, shift);
+      const expectedCash = summary.expectedCash;
       const variance = roundMoney(closingCash - expectedCash);
 
       const { rows: updated } = await client.query(
@@ -134,10 +119,10 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
           closingCash,
           notes,
           summary.salesTotal,
-          summary.cashSales,
+          summary.cashSalesGross,
           summary.cardSales,
           summary.onlineSales,
-          summary.refundsTotal,
+          summary.cashRefunds,
           summary.discountsTotal,
           summary.ordersCount,
           summary.cancelledCount,
@@ -156,8 +141,9 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
         entityId: closedShift.id,
         details: {
           sales_total: summary.salesTotal,
-          cash_sales: summary.cashSales,
-          refunds: summary.refundsTotal,
+          cash_sales_gross: summary.cashSalesGross,
+          cash_refunds: summary.cashRefunds,
+          card_refunds: summary.cardRefunds,
           expected_cash: expectedCash,
           variance,
         },
@@ -183,9 +169,12 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
           cancelled_count: shift.cancelled_count,
           sales_total: shift.sales_total,
           cash_sales: shift.cash_sales,
+          cash_sales_gross: summary.cashSalesGross,
           card_sales: shift.card_sales,
           online_sales: shift.online_sales,
           refunds_total: shift.refunds_total,
+          cash_refunds: summary.cashRefunds,
+          card_refunds: summary.cardRefunds,
           discounts_total: shift.discounts_total,
           expected_cash: shift.expected_cash,
           variance: shift.variance,
@@ -199,7 +188,12 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
     }
 
     res.json({
-      shift,
+      shift: {
+        ...shift,
+        cash_sales_gross: summary.cashSalesGross,
+        cash_refunds: summary.cashRefunds,
+        card_refunds: summary.cardRefunds,
+      },
       summary: { ...summary, expectedCash, variance },
       print: printResult ? { ok: true, result: printResult } : { ok: false, error: printError },
     });
@@ -244,10 +238,16 @@ router.get('/shifts', requireAuth, requireRole('admin', 'cashier'), async (req, 
     const { rows } = await query(
       `SELECT id, opened_at, closed_at, opened_by, closed_by, opening_cash, closing_cash, status,
               sales_total, cash_sales, card_sales, online_sales, refunds_total, discounts_total,
-              orders_count, cancelled_count, expected_cash, variance, notes
+              orders_count, cancelled_count, expected_cash, variance, notes, summary
        FROM shifts ORDER BY id DESC LIMIT 50`
     );
-    res.json(rows);
+    const enriched = rows.map((row) => ({
+      ...row,
+      cash_sales_gross: row.summary?.cashSalesGross ?? row.cash_sales,
+      cash_refunds: row.summary?.cashRefunds ?? row.refunds_total,
+      card_refunds: row.summary?.cardRefunds ?? 0,
+    }));
+    res.json(enriched);
   } catch (err) {
     return handleRouteError(res, err, 'GET /shifts');
   }

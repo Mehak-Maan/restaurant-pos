@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, getLocalDateString } from '../../api';
-import { ChangePasswordModal } from '../../components';
+import { ChangePasswordModal, ZReportCard } from '../../components';
 import CartPanel from './components/CartPanel.jsx';
 import { loadHeldOrders, saveHeldOrders } from './heldOrdersStorage.js';
 import MenuScreen, { MenuSkeleton } from './components/MenuScreen.jsx';
@@ -91,6 +91,7 @@ export default function PosPage({ user, onLogout }) {
   const [closeShiftNotes, setCloseShiftNotes] = useState('');
   const [closeShiftBusy, setCloseShiftBusy] = useState(false);
   const [closeShiftResult, setCloseShiftResult] = useState(null);
+  const [closeShiftPreview, setCloseShiftPreview] = useState(null);
 
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -1141,7 +1142,12 @@ export default function PosPage({ user, onLogout }) {
 
           <button
             type="button"
-            onClick={() => { setCloseShiftResult(null); setCloseShiftModalOpen(true); }}
+            onClick={() => {
+              setCloseShiftResult(null);
+              setCloseShiftPreview(null);
+              setCloseShiftModalOpen(true);
+              api.getShiftPreview().then(setCloseShiftPreview).catch(() => {});
+            }}
             className="min-h-[44px] text-xs sm:text-sm bg-slate-700 hover:bg-slate-600 text-white px-3.5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
             title="Close shift and print Z-report"
           >
@@ -1522,7 +1528,7 @@ export default function PosPage({ user, onLogout }) {
 
       {closeShiftModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-5 shadow-xl">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-5 shadow-xl max-h-[90vh] overflow-y-auto">
             <h2 className="text-lg font-bold mb-3">Close Shift (Z-Report)</h2>
             <div className="space-y-3">
               <label className="block text-sm">
@@ -1544,10 +1550,22 @@ export default function PosPage({ user, onLogout }) {
                 />
               </label>
             </div>
-            {closeShiftResult && (
-              <div className="mt-3 text-xs text-slate-600 dark:text-slate-300">
-                Orders: {closeShiftResult.summary?.ordersCount} · Sales: {closeShiftResult.summary?.salesTotal} · Variance: {closeShiftResult.summary?.variance}
-                {closeShiftResult.print?.ok ? ' · Printed' : ' · Print failed'}
+            {(closeShiftResult || closeShiftPreview?.summary) && (
+              <div className="mt-3 space-y-2">
+                <ZReportCard
+                  compact
+                  title={closeShiftResult ? 'Final Z-Report' : 'Current Shift Preview'}
+                  report={
+                    closeShiftResult
+                      ? { ...closeShiftResult.shift, ...closeShiftResult.summary }
+                      : { ...closeShiftPreview.openShift, ...closeShiftPreview.summary }
+                  }
+                />
+                {closeShiftResult && (
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {closeShiftResult.print?.ok ? 'Z-Report printed.' : 'Print failed.'}
+                  </p>
+                )}
               </div>
             )}
             <div className="mt-4 flex gap-2 justify-end">
