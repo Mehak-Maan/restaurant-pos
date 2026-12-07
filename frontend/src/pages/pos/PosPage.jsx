@@ -80,6 +80,18 @@ export default function PosPage({ user, onLogout }) {
   const [todaySales, setTodaySales] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  // Shifts (open + close)
+  const [openShiftModalOpen, setOpenShiftModalOpen] = useState(false);
+  const [openShiftCash, setOpenShiftCash] = useState('');
+  const [openShiftNotes, setOpenShiftNotes] = useState('');
+  const [openShiftBusy, setOpenShiftBusy] = useState(false);
+
+  const [closeShiftModalOpen, setCloseShiftModalOpen] = useState(false);
+  const [closeShiftClosingCash, setCloseShiftClosingCash] = useState('');
+  const [closeShiftNotes, setCloseShiftNotes] = useState('');
+  const [closeShiftBusy, setCloseShiftBusy] = useState(false);
+  const [closeShiftResult, setCloseShiftResult] = useState(null);
+
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFsChange);
@@ -93,6 +105,39 @@ export default function PosPage({ user, onLogout }) {
       document.exitFullscreen?.().catch(() => {});
     }
   }, []);
+
+  const handleOpenShift = useCallback(async () => {
+    setOpenShiftBusy(true);
+    try {
+      const opening = openShiftCash === '' ? 0 : Number(openShiftCash);
+      await api.openShift({ opening_cash: opening, notes: openShiftNotes || undefined });
+      showToast('success', 'Shift opened');
+      setOpenShiftModalOpen(false);
+      setOpenShiftCash('');
+      setOpenShiftNotes('');
+    } catch (err) {
+      showToast('error', err?.message || 'Could not open shift');
+    } finally {
+      setOpenShiftBusy(false);
+    }
+  }, [openShiftCash, openShiftNotes, showToast]);
+
+  const handleCloseShift = useCallback(async () => {
+    setCloseShiftBusy(true);
+    try {
+      const closing = closeShiftClosingCash === '' ? 0 : Number(closeShiftClosingCash);
+      const data = await api.closeShift({
+        closing_cash: closing,
+        notes: closeShiftNotes || undefined,
+      });
+      setCloseShiftResult(data);
+      showToast('success', `Shift closed. Variance: ${data?.summary?.variance ?? 0}`);
+    } catch (err) {
+      showToast('error', err?.message || 'Could not close shift');
+    } finally {
+      setCloseShiftBusy(false);
+    }
+  }, [closeShiftClosingCash, closeShiftNotes, showToast]);
 
   // Order details state
   const [orderType, setOrderType] = useState('dine_in');
@@ -771,10 +816,11 @@ export default function PosPage({ user, onLogout }) {
     if (isAdmin) {
       showToast(
         'success',
-        `Order #${created.order_no} placed (${formatPrice(created.total)})`,
+        `Order #${created.order_no} (Serial #${created.serial_no ?? created.id}) placed (${formatPrice(created.total)})`,
         {
           id: created.id,
           order_no: created.order_no,
+          serial_no: created.serial_no,
           total: created.total,
         }
       );
@@ -837,12 +883,16 @@ export default function PosPage({ user, onLogout }) {
 
     try {
       setUndoBusy(true);
-      await api.updateOrderStatus(id, 'cancelled');
+      const cancelled = await api.updateOrderStatus(id, 'cancelled');
       if (orderSuccess && Number(orderSuccess.id) === Number(id)) {
         setOrderSuccess(null);
       }
       refreshOrdersAndSales();
-      showToast('success', `Order #${order_no} cancelled (undone)`);
+      if (cancelled?.refund_warning) {
+        showToast('warning', cancelled.refund_warning);
+      } else {
+        showToast('success', `Order #${order_no} cancelled (undone)`);
+      }
     } catch (err) {
       showToast('error', err.message || 'Could not undo order');
     } finally {
@@ -1081,6 +1131,24 @@ export default function PosPage({ user, onLogout }) {
 
           <button
             type="button"
+            onClick={() => { setOpenShiftModalOpen(true); }}
+            className="min-h-[44px] text-xs sm:text-sm bg-slate-700 hover:bg-slate-600 text-white px-3.5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            title="Open a new shift with opening float"
+          >
+            <span>Open Shift</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { setCloseShiftResult(null); setCloseShiftModalOpen(true); }}
+            className="min-h-[44px] text-xs sm:text-sm bg-slate-700 hover:bg-slate-600 text-white px-3.5 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            title="Close shift and print Z-report"
+          >
+            <span>Close Shift</span>
+          </button>
+
+          <button
+            type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -1201,7 +1269,7 @@ export default function PosPage({ user, onLogout }) {
         >
           <div className="flex flex-wrap items-center gap-2.5">
             <p className="text-sm font-bold">
-              Order #{orderSuccess.order_no} · {formatPrice(orderSuccess.total)}
+              Order #{orderSuccess.order_no} · Serial #{orderSuccess.serial_no ?? orderSuccess.id} · {formatPrice(orderSuccess.total)}
             </p>
 
             {successSlipStatuses.length > 0 && (
@@ -1360,7 +1428,7 @@ export default function PosPage({ user, onLogout }) {
 
       {/* Footer branding */}
       <footer className="shrink-0 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-[var(--pos-border)] bg-[var(--pos-card)] px-4 py-2 mb-[72px] md:mb-0 text-[11px] text-center text-[var(--pos-muted)]">
-        <img src="/images/genz-logo.png" alt="Gen-Z Tech" className="h-5 w-auto shrink-0" />
+        <img src="/images/genz-logo.png" alt="Gen-Z Tech" className="h-7 w-auto shrink-0" />
         <span>
           &copy; {new Date().getFullYear()} Gen-Z Tech. All rights reserved. &middot; Powered by Gen-Z Tech
         </span>
@@ -1404,6 +1472,105 @@ export default function PosPage({ user, onLogout }) {
           }}
         />
       )}
+
+      {openShiftModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-5 shadow-xl">
+            <h2 className="text-lg font-bold mb-3">Open Shift</h2>
+            <div className="space-y-3">
+              <label className="block text-sm">
+                Opening float (cash in drawer)
+                <input
+                  type="number"
+                  value={openShiftCash}
+                  onChange={(e) => setOpenShiftCash(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm">
+                Notes
+                <input
+                  type="text"
+                  value={openShiftNotes}
+                  onChange={(e) => setOpenShiftNotes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-2"
+                />
+              </label>
+            </div>
+            <div className="mt-4 flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setOpenShiftModalOpen(false)}
+                className="px-4 py-2 rounded-lg border text-sm"
+                disabled={openShiftBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenShift}
+                className="px-4 py-2 rounded-lg bg-[#EA580C] text-white text-sm font-bold"
+                disabled={openShiftBusy}
+              >
+                {openShiftBusy ? 'Opening…' : 'Open Shift'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {closeShiftModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-5 shadow-xl">
+            <h2 className="text-lg font-bold mb-3">Close Shift (Z-Report)</h2>
+            <div className="space-y-3">
+              <label className="block text-sm">
+                Closing cash (counted)
+                <input
+                  type="number"
+                  value={closeShiftClosingCash}
+                  onChange={(e) => setCloseShiftClosingCash(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm">
+                Notes
+                <input
+                  type="text"
+                  value={closeShiftNotes}
+                  onChange={(e) => setCloseShiftNotes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-2"
+                />
+              </label>
+            </div>
+            {closeShiftResult && (
+              <div className="mt-3 text-xs text-slate-600 dark:text-slate-300">
+                Orders: {closeShiftResult.summary?.ordersCount} · Sales: {closeShiftResult.summary?.salesTotal} · Variance: {closeShiftResult.summary?.variance}
+                {closeShiftResult.print?.ok ? ' · Printed' : ' · Print failed'}
+              </div>
+            )}
+            <div className="mt-4 flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setCloseShiftModalOpen(false)}
+                className="px-4 py-2 rounded-lg border text-sm"
+                disabled={closeShiftBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseShift}
+                className="px-4 py-2 rounded-lg bg-[#EA580C] text-white text-sm font-bold"
+                disabled={closeShiftBusy}
+              >
+                {closeShiftBusy ? 'Closing…' : 'Close Shift'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

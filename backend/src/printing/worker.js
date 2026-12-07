@@ -53,21 +53,6 @@ async function claimDueJobs() {
   return rows;
 }
 
-async function loadCancelReason(orderId) {
-  const { rows } = await query(
-    `SELECT details->>'reason' AS reason
-     FROM audit_log
-     WHERE entity = 'orders'
-       AND entity_id = $1
-       AND action = 'order.status'
-       AND details->>'to' = 'cancelled'
-     ORDER BY id DESC
-     LIMIT 1`,
-    [orderId]
-  );
-  return rows[0]?.reason ?? null;
-}
-
 async function processJob(job) {
   try {
     const [order, settings] = await Promise.all([
@@ -81,11 +66,7 @@ async function processJob(job) {
 
     let lines;
     if (job.job_type === 'cancel') {
-      if (job.printer !== 'kitchen') {
-        throw new Error(`Cancel slip is only supported for kitchen printer (got ${job.printer})`);
-      }
-      const reason = await loadCancelReason(job.order_id);
-      lines = buildCancelSlip(order, reason);
+      lines = buildCancelSlip(order);
     } else if (job.printer === 'cashier') {
       lines = buildReceipt(order, settings);
     } else if (job.printer === 'kitchen') {

@@ -459,7 +459,7 @@ export default function OrdersScreen({
                       <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-base sm:text-lg font-extrabold text-[var(--pos-text)]">
-                            Order #{order.order_no}
+                                                         Order #{order.order_no} (S#{order.serial_no ?? order.id})
                           </span>
                           <span
                             className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${statusBadge.className}`}

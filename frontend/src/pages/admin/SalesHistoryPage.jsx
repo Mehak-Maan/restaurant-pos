@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, RotateCcw } from 'lucide-react';
+import { Download, Eye, RotateCcw } from 'lucide-react';
 import { api } from '../../api';
 import {
   Badge,
@@ -11,6 +11,7 @@ import {
   PageHeader,
   Select,
   Table,
+  downloadCsv,
   formatOrderType,
   formatRs,
 } from '../../components';
@@ -94,6 +95,42 @@ export default function SalesHistoryPage() {
     setCashierFilter('');
   };
 
+  const handleExportSalesCsv = () => {
+    downloadCsv(
+      `khan-dera-sales-history-${fromDate || 'all'}-to-${toDate || 'all'}.csv`,
+      [
+        'Serial #',
+        'Order #',
+        'Date',
+        'Cashier',
+        'Type',
+        'Table',
+        'Customer',
+        'Phone',
+        'Items Qty',
+        'Payment Status',
+        'Payment Method',
+        'Status',
+        'Total (PKR)',
+      ],
+      orders.map((o) => [
+        o.serial_no ?? '',
+        o.order_no,
+        o.order_date,
+        o.cashier_name || '',
+        formatOrderType(o.order_type),
+        o.table_no ?? '',
+        o.customer_name || '',
+        o.customer_phone || '',
+        (o.items || []).reduce((s, it) => s + Number(it.qty || 0), 0),
+        o.payment_status,
+        o.payment_method || '',
+        o.status,
+        o.total,
+      ])
+    );
+  };
+
   if (loading && orders.length === 0) {
     return (
       <div>
@@ -112,10 +149,16 @@ export default function SalesHistoryPage() {
         title="Sales History"
         subtitle="Filter orders by date range, status, order type, and payment method"
         actions={
-          <Button variant="secondary" onClick={resetFilters}>
-            <RotateCcw className="w-4 h-4" />
-            Reset Filters
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={handleExportSalesCsv} disabled={orders.length === 0}>
+              <Download className="w-4 h-4" />
+              Export Sales CSV
+            </Button>
+            <Button variant="secondary" onClick={resetFilters}>
+              <RotateCcw className="w-4 h-4" />
+              Reset Filters
+            </Button>
+          </div>
         }
       />
 
@@ -185,7 +228,6 @@ export default function SalesHistoryPage() {
             <option value="">All Payments</option>
             <option value="cash">Cash</option>
             <option value="card">Card</option>
-            <option value="online">Online</option>
             <option value="unpaid">Unpaid</option>
           </Select>
           <Select
@@ -238,7 +280,12 @@ export default function SalesHistoryPage() {
             label: 'Order',
             nowrap: true,
             render: (row) => (
-              <span className="font-extrabold">#{row.order_no}</span>
+              <>
+                <span className="font-extrabold">#{row.order_no}</span>
+                {row.serial_no != null && (
+                  <span className="text-xs text-[var(--pos-muted)] ml-1">(S#{row.serial_no})</span>
+                )}
+              </>
             ),
           },
           { key: 'order_date', label: 'Date', nowrap: true },

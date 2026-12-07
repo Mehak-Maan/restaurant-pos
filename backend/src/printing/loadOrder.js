@@ -11,6 +11,7 @@ export async function getOrderForPrint(orderId) {
             o.table_no, o.customer_name, o.customer_phone, o.delivery_address, o.status,
             o.subtotal, o.discount, o.tax_percent, o.tax_amount, o.service_charge,
             o.delivery_charge, o.total, o.payment_method, o.payment_status, o.amount_received, o.notes,
+            o.cancellation_reason,
             o.created_by, u.name AS cashier_name, o.created_at
      FROM orders o
      LEFT JOIN users u ON u.id = o.created_by
@@ -94,6 +95,7 @@ export async function getOrderForPrint(orderId) {
     payment_status: order.payment_status,
     amount_received: order.amount_received === null ? null : toNumber(order.amount_received),
     notes: order.notes,
+    cancellation_reason: order.cancellation_reason,
     created_by: order.created_by,
     cashier_name: order.cashier_name ?? null,
     created_at: order.created_at,
