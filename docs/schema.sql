@@ -73,6 +73,31 @@ CREATE OR REPLACE FUNCTION next_order_no(d DATE) RETURNS INT AS $$
     RETURNING last_no;
 $$ LANGUAGE sql;
 
+-- ---------- Shifts (Z-report) ----------
+CREATE TABLE shifts (
+    id               SERIAL PRIMARY KEY,
+    opened_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    closed_at        TIMESTAMPTZ,
+    opened_by        INT REFERENCES users(id),
+    closed_by        INT REFERENCES users(id),
+    opening_cash     NUMERIC(10,2) NOT NULL DEFAULT 0,
+    closing_cash     NUMERIC(10,2),
+    status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    notes            TEXT,
+    sales_total      NUMERIC(10,2) NOT NULL DEFAULT 0,
+    cash_sales       NUMERIC(10,2) NOT NULL DEFAULT 0,
+    card_sales       NUMERIC(10,2) NOT NULL DEFAULT 0,
+    online_sales     NUMERIC(10,2) NOT NULL DEFAULT 0,
+    refunds_total    NUMERIC(10,2) NOT NULL DEFAULT 0,
+    discounts_total  NUMERIC(10,2) NOT NULL DEFAULT 0,
+    orders_count     INT NOT NULL DEFAULT 0,
+    cancelled_count  INT NOT NULL DEFAULT 0,
+    expected_cash    NUMERIC(10,2) NOT NULL DEFAULT 0,
+    variance         NUMERIC(10,2) NOT NULL DEFAULT 0,
+    summary          JSONB,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE orders (
     id               SERIAL PRIMARY KEY,
     order_date       DATE          NOT NULL DEFAULT CURRENT_DATE,
@@ -125,8 +150,6 @@ CREATE TABLE print_jobs (
     printer    TEXT        NOT NULL CHECK (printer IN ('cashier', 'kitchen')),
     job_type   TEXT        NOT NULL DEFAULT 'order' CHECK (job_type IN ('order', 'cancel')),
     is_reprint BOOLEAN     NOT NULL DEFAULT FALSE,
-    job_type   TEXT        NOT NULL DEFAULT 'order'
-               CHECK (job_type IN ('order', 'cancel')),
     status     TEXT        NOT NULL DEFAULT 'pending'
                CHECK (status IN ('pending', 'printing', 'printed', 'failed', 'cancelled')),
     retries    INT         NOT NULL DEFAULT 0,
@@ -265,31 +288,6 @@ INSERT INTO settings (key, value) VALUES
     ('delivery_charge',     '0'),
     ('cashier_printer',     'CASHIER_PRINTER_WINDOWS_NAME'),
     ('kitchen_printer_ip',  '192.168.1.50');
-
--- ---------- Shifts (Z-report) ----------
-CREATE TABLE shifts (
-    id               SERIAL PRIMARY KEY,
-    opened_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    closed_at        TIMESTAMPTZ,
-    opened_by        INT REFERENCES users(id),
-    closed_by        INT REFERENCES users(id),
-    opening_cash     NUMERIC(10,2) NOT NULL DEFAULT 0,
-    closing_cash     NUMERIC(10,2),
-    status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
-    notes            TEXT,
-    sales_total      NUMERIC(10,2) NOT NULL DEFAULT 0,
-    cash_sales       NUMERIC(10,2) NOT NULL DEFAULT 0,
-    card_sales       NUMERIC(10,2) NOT NULL DEFAULT 0,
-    online_sales     NUMERIC(10,2) NOT NULL DEFAULT 0,
-    refunds_total     NUMERIC(10,2) NOT NULL DEFAULT 0,
-    discounts_total  NUMERIC(10,2) NOT NULL DEFAULT 0,
-    orders_count     INT NOT NULL DEFAULT 0,
-    cancelled_count  INT NOT NULL DEFAULT 0,
-    expected_cash    NUMERIC(10,2) NOT NULL DEFAULT 0,
-    variance         NUMERIC(10,2) NOT NULL DEFAULT 0,
-    summary          JSONB,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
-);
 
 CREATE INDEX idx_shifts_closed_at ON shifts (closed_at);
 

@@ -35,6 +35,15 @@
       {
         "from": "../frontend/dist",
         "to": "frontend/dist"
+      },
+      {
+        "from": "../docs",
+        "to": "docs",
+        "filter": [
+          "schema.sql",
+          "seed_menu.sql",
+          "migrations/*.sql"
+        ]
       }
     ],
     "win": {
