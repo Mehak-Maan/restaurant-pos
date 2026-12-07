@@ -501,9 +501,21 @@ router.patch('/orders/:id/status', requireAuth, requireRole('admin', 'cashier'),
       throw new HttpError(403, 'Only admin can cancel an order');
     }
 
-    const updated = await withTransaction(async (client) => {
+    let cancelReason = null;
+    if (nextStatus === 'cancelled' && req.body?.reason !== undefined && req.body?.reason !== null) {
+      if (typeof req.body.reason !== 'string') {
+        throw new HttpError(400, 'reason must be a string');
+      }
+      const trimmed = req.body.reason.trim();
+      if (trimmed.length > 200) {
+        throw new HttpError(400, 'reason cannot exceed 200 characters');
+      }
+      cancelReason = trimmed || null;
+    }
+
+    const result = await withTransaction(async (client) => {
       const { rows } = await client.query(
-        'SELECT id, status FROM orders WHERE id = $1 FOR UPDATE',
+        'SELECT id, status, payment_status FROM orders WHERE id = $1 FOR UPDATE',
         [id]
       );
       if (rows.length === 0) {
@@ -517,18 +529,47 @@ router.patch('/orders/:id/status', requireAuth, requireRole('admin', 'cashier'),
 
       await client.query('UPDATE orders SET status = $1 WHERE id = $2', [nextStatus, id]);
 
+      if (nextStatus === 'cancelled') {
+        // Leave jobs already 'printing' or 'printed' alone; only cancel queued/failed order jobs
+        await client.query(
+          `UPDATE print_jobs
+           SET status = 'cancelled', last_error = 'order cancelled'
+           WHERE order_id = $1 AND job_type = 'order' AND status IN ('pending', 'failed')`,
+          [id]
+        );
+
+        await client.query(
+          `INSERT INTO print_jobs (order_id, printer, job_type, status)
+           VALUES ($1, 'kitchen', 'cancel', 'pending')`,
+          [id]
+        );
+      }
+
       await writeAuditLog(client, {
         userId: req.user.id,
         action: 'order.status',
         entity: 'orders',
         entityId: id,
-        details: { from: existing.status, to: nextStatus },
+        details:
+          nextStatus === 'cancelled'
+            ? { from: existing.status, to: nextStatus, reason: cancelReason }
+            : { from: existing.status, to: nextStatus },
       });
 
-      return loadFullOrder(client, id);
+      const order = await loadFullOrder(client, id);
+      return {
+        order,
+        wasCancelled: nextStatus === 'cancelled',
+        wasPaid: existing.payment_status === 'paid',
+      };
     });
 
-    return res.json(updated);
+    if (result.wasCancelled) {
+      wakePrintWorker();
+      return res.json({ ...result.order, was_paid: result.wasPaid });
+    }
+
+    return res.json(result.order);
   } catch (err) {
     return handleRouteError(res, err, 'PATCH /orders/:id/status');
   }

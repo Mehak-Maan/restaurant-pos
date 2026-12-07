@@ -23,6 +23,7 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
    & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\002_menu_items_archived.sql"
    & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\003_users_token_version.sql"
    & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\004_orders_amount_received.sql"
+   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -p 5432 -d restaurant_pos -f "C:\restaurant-pos\docs\migrations\005_print_jobs_cancelled.sql"
    Remove-Item Env:PGPASSWORD   # clear the password when done
    ```
 
