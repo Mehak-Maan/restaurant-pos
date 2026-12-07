@@ -106,39 +106,6 @@ export default function PosPage({ user, onLogout }) {
     }
   }, []);
 
-  const handleOpenShift = useCallback(async () => {
-    setOpenShiftBusy(true);
-    try {
-      const opening = openShiftCash === '' ? 0 : Number(openShiftCash);
-      await api.openShift({ opening_cash: opening, notes: openShiftNotes || undefined });
-      showToast('success', 'Shift opened');
-      setOpenShiftModalOpen(false);
-      setOpenShiftCash('');
-      setOpenShiftNotes('');
-    } catch (err) {
-      showToast('error', err?.message || 'Could not open shift');
-    } finally {
-      setOpenShiftBusy(false);
-    }
-  }, [openShiftCash, openShiftNotes, showToast]);
-
-  const handleCloseShift = useCallback(async () => {
-    setCloseShiftBusy(true);
-    try {
-      const closing = closeShiftClosingCash === '' ? 0 : Number(closeShiftClosingCash);
-      const data = await api.closeShift({
-        closing_cash: closing,
-        notes: closeShiftNotes || undefined,
-      });
-      setCloseShiftResult(data);
-      showToast('success', `Shift closed. Variance: ${data?.summary?.variance ?? 0}`);
-    } catch (err) {
-      showToast('error', err?.message || 'Could not close shift');
-    } finally {
-      setCloseShiftBusy(false);
-    }
-  }, [closeShiftClosingCash, closeShiftNotes, showToast]);
-
   // Order details state
   const [orderType, setOrderType] = useState('dine_in');
   const [tableNo, setTableNo] = useState('');
@@ -198,6 +165,40 @@ export default function PosPage({ user, onLogout }) {
       undoSeconds: undoOrder ? 10 : null,
     });
   }, []);
+  const handleOpenShift = useCallback(async () => {
+    setOpenShiftBusy(true);
+    try {
+      const opening = openShiftCash === '' ? 0 : Number(openShiftCash);
+      await api.openShift({ opening_cash: opening, notes: openShiftNotes || undefined });
+      showToast('success', 'Shift opened');
+      setOpenShiftModalOpen(false);
+      setOpenShiftCash('');
+      setOpenShiftNotes('');
+    } catch (err) {
+      showToast('error', err?.message || 'Could not open shift');
+    } finally {
+      setOpenShiftBusy(false);
+    }
+  }, [openShiftCash, openShiftNotes, showToast]);
+
+  const handleCloseShift = useCallback(async () => {
+    setCloseShiftBusy(true);
+    try {
+      const closing = closeShiftClosingCash === '' ? 0 : Number(closeShiftClosingCash);
+      const data = await api.closeShift({
+        closing_cash: closing,
+        notes: closeShiftNotes || undefined,
+      });
+      setCloseShiftResult(data);
+      showToast('success', `Shift closed. Variance: ${data?.summary?.variance ?? 0}`);
+    } catch (err) {
+      showToast('error', err?.message || 'Could not close shift');
+    } finally {
+      setCloseShiftBusy(false);
+    }
+  }, [closeShiftClosingCash, closeShiftNotes, showToast]);
+
+
 
   // Auto-dismiss standard toast after 4s, or count down 10s for Undo toast
   useEffect(() => {
