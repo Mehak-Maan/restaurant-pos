@@ -120,9 +120,10 @@ CREATE TABLE print_jobs (
     id         SERIAL PRIMARY KEY,
     order_id   INT         NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     printer    TEXT        NOT NULL CHECK (printer IN ('cashier', 'kitchen')),
+    job_type   TEXT        NOT NULL DEFAULT 'order' CHECK (job_type IN ('order', 'cancel')),
     is_reprint BOOLEAN     NOT NULL DEFAULT FALSE,
     status     TEXT        NOT NULL DEFAULT 'pending'
-               CHECK (status IN ('pending', 'printing', 'printed', 'failed')),
+               CHECK (status IN ('pending', 'printing', 'printed', 'failed', 'cancelled')),
     retries    INT         NOT NULL DEFAULT 0,
     last_error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
