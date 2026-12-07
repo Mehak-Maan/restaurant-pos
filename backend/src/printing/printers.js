@@ -32,12 +32,34 @@ async function resolveSettings(providedSettings) {
   }
 }
 
-function resolveCashierPrinterName(settings) {
+export function resolveCashierPrinterName(settings, cfg = config) {
   const fromSettings = settings?.cashier_printer?.trim();
-  if (fromSettings && (fromSettings !== DEFAULT_PRINTER_PLACEHOLDER || !config.cashierPrinter)) {
+  if (fromSettings && (fromSettings !== DEFAULT_PRINTER_PLACEHOLDER || !cfg.cashierPrinter)) {
     return fromSettings;
   }
-  return config.cashierPrinter;
+  return cfg.cashierPrinter;
+}
+
+export function resolveKitchenPrinterName(settings, cfg = config) {
+  const fromSettings = settings?.kitchen_printer_name?.trim();
+  if (fromSettings) {
+    return fromSettings;
+  }
+  const fromEnv = cfg.kitchenPrinter?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  return resolveCashierPrinterName(settings, cfg);
+}
+
+export function resolveWindowsPrinterName(printer, settings, cfg = config) {
+  return printer === 'kitchen'
+    ? resolveKitchenPrinterName(settings, cfg)
+    : resolveCashierPrinterName(settings, cfg);
+}
+
+export function shouldOpenDrawer(printer, cfg = config) {
+  return printer === 'cashier' && Boolean(cfg.openDrawer);
 }
 
 function resolveKitchenPrinterIp(settings) {
@@ -60,16 +82,23 @@ export async function printSlip(printer, lines, settings = null, meta = {}) {
     case 'file':
       return printToFile(printer, lines, meta.jobId);
     case 'windows': {
-      const printerName = resolveCashierPrinterName(resolvedSettings);
+      const printerName = resolveWindowsPrinterName(printer, resolvedSettings);
       const buffer = buildEscPosBuffer(lines, {
-        openDrawer: printer === 'cashier' && config.openDrawer,
+        openDrawer: shouldOpenDrawer(printer),
+        drawerPin: config.drawerPin,
+        drawerPulseOn: config.drawerPulseOn,
+        drawerPulseOff: config.drawerPulseOff,
+        cutMode: config.cutMode,
       });
       return printToWindowsSpooler(printerName, buffer);
     }
     case 'network': {
       const ip = resolveKitchenPrinterIp(resolvedSettings);
       const port = config.kitchenPrinterPort;
-      const buffer = buildEscPosBuffer(lines, { openDrawer: false });
+      const buffer = buildEscPosBuffer(lines, {
+        openDrawer: false,
+        cutMode: config.cutMode,
+      });
       return printToNetwork(ip, port, buffer);
     }
     default:

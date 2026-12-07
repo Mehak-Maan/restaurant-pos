@@ -11,7 +11,7 @@ import {
   wrapText,
 } from './format.js';
 
-// OWNER: Zeenat. Customer receipt (cashier printer, Epson TM-T88V = SLIP_WIDTH characters per line).
+// OWNER: Zeenat. Customer receipt (cashier printer, Bixolon SRP-350plusIII = SLIP_WIDTH characters per line).
 // Input: an order object shaped like frontend/src/mock/orders.json, plus the settings object.
 // Output: array of text lines (plain ASCII, max SLIP_WIDTH chars per line).
 

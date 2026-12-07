@@ -41,7 +41,7 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
    PRINT_MODE=file
    CASHIER_PRINT_MODE=windows
    KITCHEN_PRINT_MODE=network
-   CASHIER_PRINTER=EPSON TM-T88V Receipt
+   CASHIER_PRINTER=BIXOLON SRP-350plusIII
    KITCHEN_PRINTER_IP=192.168.1.50
    KITCHEN_PRINTER_PORT=9100
    OPEN_DRAWER=true
@@ -83,21 +83,46 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
 
 ---
 
-## 4. Set Up the Two Printers
+## 4. Set Up the Printers (Bixolon SRP-350plusIII)
 
-### A. Cashier USB Printer (Windows mode)
-1. Install the USB thermal printer's official Windows driver from the manufacturer CD/website.
-2. Find its **exact** Windows printer name by opening **Control Panel -> Devices and Printers** or running in PowerShell:
-   ```powershell
-   Get-Printer | Select-Object Name
+### A. Choose a Printer Setup (`backend\.env`)
+
+Choose **one** of the three setups below and add its lines to `backend\.env`:
+
+1. **ONE Bixolon printer** (for both cashier and kitchen slips):
+   ```env
+   CASHIER_PRINT_MODE=windows
+   KITCHEN_PRINT_MODE=windows
+   CASHIER_PRINTER=BIXOLON SRP-350plusIII
+   OPEN_DRAWER=true
    ```
-3. Put that exact name into `CASHIER_PRINTER` in `backend\.env` (and/or in **Admin -> Settings -> Cashier Printer**).
-4. Set `CASHIER_PRINT_MODE=windows` and `OPEN_DRAWER=true` (if a cash drawer is plugged into the printer's RJ11 port).
+   *(Kitchen slips automatically use the same `CASHIER_PRINTER` by default, and the cash drawer opens only on cashier slips.)*
 
-### B. Kitchen LAN Printer (Network mode)
-1. Connect the kitchen thermal printer to the restaurant router with an Ethernet cable and print its network self-test page to see its current IP and MAC address.
-2. Log in to your WiFi router and create a **DHCP Reservation (Static IP)** for the kitchen printer's MAC address (e.g. `192.168.1.50`), so its IP never changes after a power cut.
-3. Put that IP into `KITCHEN_PRINTER_IP` in `backend\.env` (and/or **Admin -> Settings -> Kitchen Printer IP**), with `KITCHEN_PRINTER_PORT=9100` and `KITCHEN_PRINT_MODE=network`.
+2. **TWO USB Bixolon printers** (Windows mode):
+   Add `KITCHEN_PRINTER` with the exact Windows name of the second printer:
+   ```env
+   CASHIER_PRINT_MODE=windows
+   KITCHEN_PRINT_MODE=windows
+   CASHIER_PRINTER=BIXOLON SRP-350plusIII
+   KITCHEN_PRINTER=<exact Windows name of the second printer>
+   OPEN_DRAWER=true
+   ```
+
+3. **Kitchen Bixolon on Ethernet** (Network mode):
+   Create a **DHCP Reservation (Static IP)** for the kitchen printer's MAC address in your router (e.g. `192.168.1.50`), then set:
+   ```env
+   KITCHEN_PRINT_MODE=network
+   KITCHEN_PRINTER_IP=192.168.1.50
+   KITCHEN_PRINTER_PORT=9100
+   ```
+
+### B. Bixolon SRP-350plusIII notes
+- Install the official Windows driver from **bixolon.com**.
+- Find the exact Windows printer name by running `Get-Printer | Select-Object Name` in PowerShell (or Control Panel -> Devices and Printers).
+- Printing uses raw ESC/POS bytes, so setting a Windows default printer is not required.
+- Plug the cash drawer cable into the printer's **RJ11 port** (`OPEN_DRAWER=true` opens it for cashier slips only, never kitchen slips).
+- Print a self-test page (hold the **Feed** button while powering on the printer) to check USB, Ethernet IP/MAC, or serial details.
+- Slips are **42 characters wide**; check line wrapping on the first real print, and test the cash drawer once.
 
 ### C. Test Both Printers
 Log in as admin and call `POST /api/printers/test` (or use the Admin Panel printer test button):
