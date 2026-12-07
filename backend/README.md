@@ -37,13 +37,22 @@ For installing on the restaurant PC, follow `docs/DEPLOYMENT.md`. For restoring 
 
 The printer name and kitchen printer IP can also be set in the Admin Panel (Settings). Values saved there are used before `.env`.
 
+### Bixolon SRP-350plusIII & Drawer/Cut Options
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KITCHEN_PRINTER` | `""` | Windows printer name for kitchen slips in `windows` mode (defaults to cashier printer if unset) |
+| `DRAWER_PIN` | `0` | Cash drawer kick pin (`0` or `1`) in `ESC p <pin> <on> <off>` |
+| `DRAWER_PULSE_ON` | `25` | Drawer kick ON pulse time (`0`–`255`) |
+| `DRAWER_PULSE_OFF` | `250` | Drawer kick OFF pulse time (`0`–`255`) |
+| `CUT_MODE` | `partial` | Paper cut mode (`partial`, `full`, or `none`) |
+
 ## How it works
 - `src/routes/`: all API endpoints (auth, menu, orders, printing, purchases, reports, settings, users, admin).
 - Every request except login checks the user in the database, so a deactivated user or a changed password logs them out at once.
 - `POST /api/orders` saves the order and its 2 print jobs (cashier and kitchen) in one transaction. Prices always come from the database.
 - Discounts are disabled: any discount above 0 is rejected with 400.
 - `src/printing/worker.js` prints pending jobs and retries failed ones automatically (up to 3 times). A failed job can also be retried from the cashier screen.
-- `src/printing/templates/`: slip layouts, owned by Zeenat. Slips are 42 characters wide (Epson TM-T88V, 80mm).
+- `src/printing/templates/`: slip layouts, owned by Zeenat. Slips are 42 characters wide (Bixolon SRP-350plusIII, 80mm).
 - `src/backup.js`: daily `pg_dump` backup.
 
 ## Scripts
