@@ -8,7 +8,7 @@ import { getSettings } from '../utils/helpers.js';
 
 const router = Router();
 
-const VALID_JOB_STATUSES = ['pending', 'printing', 'printed', 'failed'];
+const VALID_JOB_STATUSES = ['pending', 'printing', 'printed', 'failed', 'cancelled'];
 const VALID_PRINTERS = ['cashier', 'kitchen'];
 
 router.get('/print-jobs', requireAuth, requireRole('admin', 'cashier'), async (req, res) => {
@@ -49,13 +49,22 @@ router.post('/print-jobs/:id/retry', requireAuth, requireRole('admin', 'cashier'
     const { rows } = await query(
       `UPDATE print_jobs
        SET status = 'pending', retries = 0, last_error = NULL, last_attempt_at = NULL
-       WHERE id = $1
+       WHERE id = $1 AND status = 'failed'
        RETURNING *`,
       [jobId]
     );
 
     if (rows.length === 0) {
-      return res.status(404).json({ error: 'Print job not found' });
+      const { rows: existing } = await query(
+        'SELECT status FROM print_jobs WHERE id = $1',
+        [jobId]
+      );
+      if (existing.length === 0) {
+        return res.status(404).json({ error: 'Print job not found' });
+      }
+      return res.status(400).json({
+        error: `Only failed print jobs can be retried (current status: ${existing[0].status})`,
+      });
     }
 
     wakePrintWorker();
