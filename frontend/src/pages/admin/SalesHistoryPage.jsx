@@ -362,17 +362,20 @@ export default function SalesHistoryPage() {
       <Table
         columns={[
           {
-            key: 'order_no',
-            label: 'Order',
+            key: 'serial_no',
+            label: 'Serial',
             nowrap: true,
             render: (row) => (
-              <>
-                <span className="font-extrabold">#{row.order_no}</span>
-                {row.serial_no != null && (
-                  <span className="text-xs text-[var(--pos-muted)] ml-1">(S#{row.serial_no})</span>
-                )}
-              </>
+              <span className="font-semibold text-[var(--pos-muted)]">
+                {row.serial_no != null ? `#${row.serial_no}` : '-'}
+              </span>
             ),
+          },
+          {
+            key: 'order_no',
+            label: 'Order #',
+            nowrap: true,
+            render: (row) => <span className="font-extrabold">#{row.order_no}</span>,
           },
           { key: 'order_date', label: 'Date', nowrap: true },
           {
@@ -494,7 +497,13 @@ export default function SalesHistoryPage() {
       <Modal
         open={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}
-        title={selectedOrder ? `Order #${selectedOrder.order_no}` : 'Order Detail'}
+        title={
+          selectedOrder
+            ? selectedOrder.serial_no != null
+              ? `Serial #${selectedOrder.serial_no} · Order #${selectedOrder.order_no}`
+              : `Order #${selectedOrder.order_no}`
+            : 'Order Detail'
+        }
         subtitle={
           selectedOrder
             ? `${selectedOrder.order_date} · ${formatOrderType(

@@ -3,18 +3,19 @@
     "id": 1,
     "order_date": "2026-12-02",
     "order_no": 1,
+    "serial_no": 1005,
     "order_type": "dine_in",
     "table_no": "5",
     "created_by": 2,
     "cashier_name": "Rabia",
     "status": "completed",
-    "subtotal": 900.0,
+    "subtotal": 900,
     "discount": 0,
     "tax_percent": 0,
     "tax_amount": 0,
     "service_charge": 0,
     "delivery_charge": 0,
-    "total": 900.0,
+    "total": 900,
     "payment_method": "cash",
     "payment_status": "paid",
     "items": [
@@ -23,8 +24,8 @@
         "item_name": "Zinger Burger",
         "variant_name": "Regular",
         "qty": 2,
-        "unit_price": 350.0,
-        "line_total": 700.0,
+        "unit_price": 350,
+        "line_total": 700,
         "notes": "no onion"
       },
       {
@@ -32,8 +33,8 @@
         "item_name": "Cold Drink",
         "variant_name": "1.5 Litre",
         "qty": 1,
-        "unit_price": 200.0,
-        "line_total": 200.0,
+        "unit_price": 200,
+        "line_total": 200,
         "notes": null
       }
     ]
@@ -42,6 +43,7 @@
     "id": 2,
     "order_date": "2026-12-02",
     "order_no": 2,
+    "serial_no": 1006,
     "order_type": "delivery",
     "customer_name": "Ali",
     "customer_phone": "0300-0000000",
@@ -49,13 +51,13 @@
     "created_by": 3,
     "cashier_name": "Bilal Ahmed",
     "status": "placed",
-    "subtotal": 1900.0,
+    "subtotal": 1900,
     "discount": 0,
     "tax_percent": 0,
     "tax_amount": 0,
     "service_charge": 0,
     "delivery_charge": 0,
-    "total": 1900.0,
+    "total": 1900,
     "payment_method": null,
     "payment_status": "unpaid",
     "items": [
@@ -64,8 +66,8 @@
         "item_name": "Tikka Pizza",
         "variant_name": "M",
         "qty": 1,
-        "unit_price": 1000.0,
-        "line_total": 1000.0,
+        "unit_price": 1000,
+        "line_total": 1000,
         "notes": null
       },
       {
@@ -73,8 +75,8 @@
         "item_name": "Chicken Biryani",
         "variant_name": "Full",
         "qty": 1,
-        "unit_price": 900.0,
-        "line_total": 900.0,
+        "unit_price": 900,
+        "line_total": 900,
         "notes": null
       }
     ]
