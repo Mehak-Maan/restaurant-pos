@@ -398,9 +398,12 @@ export default function PosPage({ user, onLogout }) {
   }, []);
 
   const handleOrderTypeChange = useCallback((nextType) => {
+    if (nextType === 'delivery' && orderType !== 'delivery') {
+      setPaymentMethod('online');
+    }
     setOrderType(nextType);
     setValidationError('');
-  }, []);
+  }, [orderType]);
 
   // Hold / Restore / Discard orders
   const handleHoldOrder = useCallback(() => {
