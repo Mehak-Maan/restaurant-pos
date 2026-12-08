@@ -78,6 +78,8 @@ export function Badge({ tone = 'neutral', children }) {
       'bg-red-100 text-[#DC2626] border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800',
     orange:
       'bg-orange-100 text-[#EA580C] border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800',
+    info:
+      'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
     neutral:
       'bg-[var(--pos-surface)] text-[var(--pos-muted)] border-[var(--pos-border)]',
   };

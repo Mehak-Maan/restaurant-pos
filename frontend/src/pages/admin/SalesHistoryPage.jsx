@@ -14,9 +14,18 @@ import {
   ZReportCard,
   downloadCsv,
   formatOrderType,
+  formatPaymentMethod,
   formatRs,
   normalizeZReport,
+  useToast,
 } from '../../components';
+
+function paymentMethodTone(method) {
+  const m = String(method || '').trim().toLowerCase();
+  if (m === 'cash') return 'success';
+  if (m === 'online') return 'info';
+  return 'neutral';
+}
 
 function statusBadgeTone(status) {
   if (status === 'completed') return 'success';
@@ -31,6 +40,7 @@ function statusLabel(status) {
 }
 
 export default function SalesHistoryPage() {
+  const toast = useToast();
   const [orders, setOrders] = useState([]);
   const [cashiers, setCashiers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -140,11 +150,12 @@ export default function SalesHistoryPage() {
         o.customer_phone || '',
         (o.items || []).reduce((s, it) => s + Number(it.qty || 0), 0),
         o.payment_status,
-        o.payment_method || '',
+        o.payment_method ? formatPaymentMethod(o.payment_method) : '',
         o.status,
         o.total,
       ])
     );
+    toast.success('Exported sales history CSV');
   };
 
   if (loading && orders.length === 0) {
@@ -244,7 +255,7 @@ export default function SalesHistoryPage() {
             <option value="">All Payments</option>
             <option value="cash">Cash</option>
             <option value="card">Card</option>
-            <option value="unpaid">Unpaid</option>
+            <option value="online">Online</option>
           </Select>
           <Select
             id="sales-cashier"
@@ -325,8 +336,9 @@ export default function SalesHistoryPage() {
                           </span>
                           <p className="text-xs text-[var(--pos-muted)]">
                             Sales {formatRs(z.salesTotal)} · Cash Gross {formatRs(z.cashSalesGross)} ·
-                            Cash Refunds {formatRs(z.cashRefunds)} · Card Refunds {formatRs(z.cardRefunds)} ·
-                            Expected {formatRs(z.expectedCash)}
+                            Online {formatRs(z.onlineSales)} · Cash Refunds {formatRs(z.cashRefunds)} ·
+                            Card Refunds {formatRs(z.cardRefunds)} · Online Refunds{' '}
+                            {formatRs(z.onlineRefunds)} · Expected {formatRs(z.expectedCash)}
                           </p>
                         </div>
                         <Button
@@ -404,13 +416,32 @@ export default function SalesHistoryPage() {
             key: 'payment_status',
             label: 'Payment',
             nowrap: true,
-            render: (row) => (
-              <Badge tone={row.payment_status === 'paid' ? 'success' : 'warning'}>
-                {row.payment_status === 'paid'
-                  ? `Paid (${(row.payment_method || 'cash').toUpperCase()})`
-                  : 'Unpaid'}
-              </Badge>
-            ),
+            render: (row) => {
+              if (row.payment_status === 'paid') {
+                const method = row.payment_method || 'cash';
+                return (
+                  <div className="inline-flex items-center gap-1.5">
+                    <Badge tone="success">Paid</Badge>
+                    <Badge tone={paymentMethodTone(method)}>
+                      {formatPaymentMethod(method)}
+                    </Badge>
+                  </div>
+                );
+              }
+              if (row.payment_status === 'refunded') {
+                return (
+                  <div className="inline-flex items-center gap-1.5">
+                    <Badge tone="danger">Refunded</Badge>
+                    {row.payment_method && (
+                      <Badge tone={paymentMethodTone(row.payment_method)}>
+                        {formatPaymentMethod(row.payment_method)}
+                      </Badge>
+                    )}
+                  </div>
+                );
+              }
+              return <Badge tone="warning">Pending</Badge>;
+            },
           },
           {
             key: 'status',
@@ -484,13 +515,17 @@ export default function SalesHistoryPage() {
               <Badge tone={statusBadgeTone(selectedOrder.status)}>
                 {statusLabel(selectedOrder.status)}
               </Badge>
-              <Badge
-                tone={selectedOrder.payment_status === 'paid' ? 'success' : 'warning'}
-              >
-                {selectedOrder.payment_status === 'paid'
-                  ? `Paid via ${(selectedOrder.payment_method || 'cash').toUpperCase()}`
-                  : 'Unpaid'}
-              </Badge>
+              {selectedOrder.payment_status === 'paid' ? (
+                <Badge tone={paymentMethodTone(selectedOrder.payment_method)}>
+                  Paid via {formatPaymentMethod(selectedOrder.payment_method || 'cash')}
+                </Badge>
+              ) : selectedOrder.payment_status === 'refunded' ? (
+                <Badge tone="danger">
+                  Refunded ({formatPaymentMethod(selectedOrder.payment_method || 'cash')})
+                </Badge>
+              ) : (
+                <Badge tone="warning">Pending</Badge>
+              )}
               {selectedOrder.cashier_name && (
                 <Badge tone="neutral">
                   Cashier: {selectedOrder.cashier_name}

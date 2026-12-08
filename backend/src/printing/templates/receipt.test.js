@@ -124,3 +124,29 @@ describe('receipt unit price lines for qty > 1', () => {
     expect(kitchenLines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
   });
 });
+
+describe('receipt online and card payment lines', () => {
+  test('prints Payment: ONLINE without Cash Received or Change lines', () => {
+    const lines = linesFor({
+      payment_method: 'online',
+      payment_status: 'paid',
+      amount_received: 2000,
+    });
+
+    expect(lines).toContain('Payment: ONLINE               Status: PAID');
+    expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
+    expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
+  });
+
+  test('prints Payment: CARD without Cash Received or Change lines', () => {
+    const lines = linesFor({
+      payment_method: 'card',
+      payment_status: 'paid',
+      amount_received: 2000,
+    });
+
+    expect(lines).toContain('Payment: CARD                 Status: PAID');
+    expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
+    expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
+  });
+});

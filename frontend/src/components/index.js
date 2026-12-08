@@ -10,4 +10,10 @@ export { default as Table } from './Table.jsx';
 export { default as Toast, ToastProvider, useToast } from './Toast.jsx';
 export { default as ZReportCard, normalizeZReport } from './ZReportCard.jsx';
 export { Badge, ErrorBanner, LoadingSkeleton, SuccessBanner } from './Status.jsx';
-export { downloadCsv, formatMonthLabel, formatOrderType, formatRs } from './format.js';
+export {
+  downloadCsv,
+  formatMonthLabel,
+  formatOrderType,
+  formatPaymentMethod,
+  formatRs,
+} from './format.js';

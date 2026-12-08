@@ -24,7 +24,9 @@ export function normalizeZReport(data) {
       data.refundsTotal
   );
   const cardRefunds = num(data.card_refunds ?? data.cardRefunds ?? s.cardRefunds);
+  const onlineRefunds = num(data.online_refunds ?? data.onlineRefunds ?? s.onlineRefunds);
   const cardSales = num(data.card_sales ?? data.cardSales ?? s.cardSales);
+  const onlineSales = num(data.online_sales ?? data.onlineSales ?? s.onlineSales);
   const salesTotal = num(data.sales_total ?? data.salesTotal ?? s.salesTotal);
   const discountsTotal = num(data.discounts_total ?? data.discountsTotal ?? s.discountsTotal);
   const ordersCount = num(data.orders_count ?? data.ordersCount ?? s.ordersCount);
@@ -55,8 +57,10 @@ export function normalizeZReport(data) {
     salesTotal,
     cashSalesGross,
     cardSales,
+    onlineSales,
     cashRefunds,
     cardRefunds,
+    onlineRefunds,
     discountsTotal,
     ordersCount,
     cancelledCount,
@@ -112,6 +116,13 @@ export default function ZReportCard({ report, title = 'Z-Report Summary', compac
         </div>
 
         <div className="flex justify-between">
+          <span className="text-[var(--pos-muted)]">Online Sales</span>
+          <span className="font-semibold" data-testid="zreport-online-sales">
+            {formatRs(z.onlineSales)}
+          </span>
+        </div>
+
+        <div className="flex justify-between">
           <span className="text-[var(--pos-muted)]">Cash Refunds (from drawer)</span>
           <span
             className={`font-semibold ${z.cashRefunds > 0 ? 'text-red-600 dark:text-red-400' : ''}`}
@@ -133,6 +144,21 @@ export default function ZReportCard({ report, title = 'Z-Report Summary', compac
             data-testid="zreport-card-refunds"
           >
             {formatRs(z.cardRefunds)}
+          </span>
+        </div>
+
+        <div className="flex justify-between gap-2">
+          <span className="text-[var(--pos-muted)]">
+            Online Refunds{' '}
+            <span className="text-[11px] opacity-80">(online transfer, not drawer)</span>
+          </span>
+          <span
+            className={`font-semibold shrink-0 ${
+              z.onlineRefunds > 0 ? 'text-blue-600 dark:text-blue-400' : ''
+            }`}
+            data-testid="zreport-online-refunds"
+          >
+            {formatRs(z.onlineRefunds)}
           </span>
         </div>
 
