@@ -70,8 +70,6 @@ export function calculateShiftZReport({
         cashSalesNet += total;
       } else if (o.payment_method === 'card') {
         cardSales += total;
-      } else if (o.payment_method === 'online') {
-        onlineSales += total;
       }
     }
   }
