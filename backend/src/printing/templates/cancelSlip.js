@@ -1,39 +1,56 @@
 import {
   SLIP_WIDTH,
-  centerLine,
   divider,
   formatOrderDateTime,
   formatOrderTypeLabel,
+  formatSlipItemName,
+  lrLine,
   toAscii,
   wrapText,
 } from './format.js';
 
-export function buildCancelSlip(order = {}) {
+// Kitchen cancellation slip (42 chars wide, NO prices).
+export function buildCancelSlip(order = {}, reason = null) {
   const lines = [];
 
   lines.push(divider('='));
-  lines.push(centerLine('*** ORDER CANCELLED ***'));
-  lines.push(centerLine(`ORDER #${order.order_no ?? '-'}`));
+  lines.push('## CANCELLED');
   lines.push(divider('='));
 
-  const typeLabel = formatOrderTypeLabel(order.order_type);
   const timeLabel = formatOrderDateTime(order);
-  lines.push(`${typeLabel} | ${timeLabel}`);
+  lines.push(lrLine(`Order #${order.order_no ?? '-'}`, timeLabel));
 
-  if (order.cancellation_reason) {
-    lines.push(...wrapText(`Reason: ${order.cancellation_reason}`));
-  }
-  if (order.cashier_name) {
-    lines.push(...wrapText(`By: ${order.cashier_name}`));
+  const typeOrTable =
+    order.order_type === 'dine_in' && order.table_no
+      ? `Table: ${toAscii(order.table_no)}`
+      : formatOrderTypeLabel(order.order_type);
+  lines.push(...wrapText(typeOrTable));
+
+  const rawReason = reason ?? order.cancellation_reason ?? order.cancel_reason;
+  if (rawReason !== null && rawReason !== undefined && String(rawReason).trim()) {
+    const cleanReason = toAscii(rawReason);
+    lines.push(divider('-'));
+    lines.push(
+      ...wrapText(cleanReason ? `Reason: ${cleanReason}` : 'Reason: [non-English text]')
+    );
   }
 
-  lines.push(divider('-'));
-  lines.push('Items (cancelled):');
-  for (const item of order.items || []) {
-    const name = toAscii(item.name_print || item.item_name || 'Item');
-    lines.push(`${item.qty} x ${name}`);
+  const items = Array.isArray(order.items) ? order.items : [];
+  if (items.length > 0) {
+    lines.push(divider('-'));
+    lines.push('Items (cancelled):');
+    for (const item of items) {
+      const qty = item.qty ?? 1;
+      const name = formatSlipItemName(item) || 'Item';
+      lines.push(
+        ...wrapText(`${qty} x ${name}`, SLIP_WIDTH, '  ').map((line, idx) =>
+          idx === 0 ? line.trimStart() : line
+        )
+      );
+    }
   }
+
   lines.push(divider('='));
 
-  return lines;
+  return lines.map((line) => line.slice(0, SLIP_WIDTH));
 }
