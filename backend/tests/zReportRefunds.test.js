@@ -185,5 +185,5 @@ test('buildZReport print template includes cash sales gross, online sales, cash 
   assert.match(text, /Cash Refunds \(drawer\)\s+-Rs 500/);
   assert.match(text, /Card Refunds \(card\)\s+Rs 800/);
   assert.match(text, /Online Refunds \(online\)\s+Rs 450/);
-  assert.match(text, /Card\/online refunds not cash drawer/);
+  assert.match(text, /Card\/online refunds do not deduct/);
 });
