@@ -143,7 +143,40 @@ const unitPriceSampleOrder = {
   ],
 };
 
-for (const order of [...orders, extraSampleOrder, unitPriceSampleOrder]) {
+const onlineSampleOrder = {
+  id: 5,
+  order_date: '2026-12-08',
+  order_no: 5,
+  order_type: 'delivery',
+  customer_name: 'Saad',
+  customer_phone: '0301-5556677',
+  delivery_address: 'Model Town, Block C',
+  cashier_name: 'Rabia',
+  status: 'completed',
+  subtotal: 1400.0,
+  discount: 0,
+  tax_percent: 0,
+  tax_amount: 0,
+  service_charge: 0,
+  delivery_charge: 0,
+  total: 1400.0,
+  payment_method: 'online',
+  payment_status: 'paid',
+  amount_received: null,
+  items: [
+    {
+      variant_id: 59,
+      item_name: 'Zinger Burger',
+      variant_name: 'Regular',
+      qty: 4,
+      unit_price: 350.0,
+      line_total: 1400.0,
+      notes: 'pack separately',
+    },
+  ],
+};
+
+for (const order of [...orders, extraSampleOrder, unitPriceSampleOrder, onlineSampleOrder]) {
   const receipt = buildReceipt(order, settings);
   const kitchen = buildKitchenTicket(order);
 

@@ -274,5 +274,38 @@
         "notes": null
       }
     ]
+  },
+  {
+    "id": 115,
+    "order_date": "2026-12-04",
+    "order_no": 9,
+    "order_type": "delivery",
+    "customer_name": "Saad",
+    "customer_phone": "0301-5556677",
+    "delivery_address": "Model Town, Block C",
+    "created_by": 2,
+    "cashier_name": "Rabia",
+    "status": "completed",
+    "subtotal": 1400.0,
+    "discount": 0,
+    "tax_percent": 0,
+    "tax_amount": 0,
+    "service_charge": 0,
+    "delivery_charge": 0,
+    "total": 1400.0,
+    "payment_method": "online",
+    "payment_status": "paid",
+    "created_at": "2026-12-04T15:20:00.000Z",
+    "items": [
+      {
+        "variant_id": 59,
+        "item_name": "Zinger Burger",
+        "variant_name": "Regular",
+        "qty": 4,
+        "unit_price": 350.0,
+        "line_total": 1400.0,
+        "notes": null
+      }
+    ]
   }
 ]

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
-import { api } from '../../api';
+import { api, getLocalDateString } from '../../api';
 import {
   Button,
   Card,
@@ -12,6 +12,7 @@ import {
   downloadCsv,
   formatMonthLabel,
   formatRs,
+  useToast,
 } from '../../components';
 
 function getMonthBounds(ym) {
@@ -24,7 +25,38 @@ function getMonthBounds(ym) {
   return { from, to };
 }
 
+function listMonthsInRange(from, to) {
+  const [fy, fm] = from.slice(0, 7).split('-').map(Number);
+  const [ty, tm] = to.slice(0, 7).split('-').map(Number);
+  const months = [];
+  let y = fy;
+  let m = fm;
+  while (y < ty || (y === ty && m <= tm)) {
+    months.push(`${y}-${String(m).padStart(2, '0')}-01`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return months;
+}
+
+function validateExportRange(from, to, today) {
+  if (!from || !to) return 'From and To dates are required.';
+  if (from > today || to > today) return 'Future dates beyond today are not allowed.';
+  if (from > to) return 'From date cannot be after To date.';
+  const diffDays =
+    Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
+  if (diffDays > 366) return 'Date range cannot be longer than 366 days.';
+  return '';
+}
+
 export default function MonthlyReportPage() {
+  const toast = useToast();
+  const today = useMemo(() => getLocalDateString(), []);
+  const firstOfMonth = `${today.slice(0, 7)}-01`;
+
   const [monthly, setMonthly] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [purchaseItems, setPurchaseItems] = useState([]);
@@ -32,6 +64,11 @@ export default function MonthlyReportPage() {
   const [cashierFrom, setCashierFrom] = useState('');
   const [cashierTo, setCashierTo] = useState('');
   const [cashierLoading, setCashierLoading] = useState(false);
+  const [exportFrom, setExportFrom] = useState(firstOfMonth);
+  const [exportTo, setExportTo] = useState(today);
+  const [exportValidationError, setExportValidationError] = useState('');
+  const [exportingSales, setExportingSales] = useState(false);
+  const [exportingItems, setExportingItems] = useState(false);
   const [loading, setLoading] = useState(true);
   const [itemsLoading, setItemsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -146,86 +183,149 @@ export default function MonthlyReportPage() {
     return purchaseItems.reduce((sum, r) => sum + Number(r.amount || 0), 0);
   }, [purchaseItems]);
 
-  const handleExportMonthlyCsv = () => {
-    downloadCsv(
-      'khan-dera-monthly-report.csv',
-      ['Month', 'Orders', 'Sales (PKR)', 'Purchases (PKR)', 'Expenses (PKR)', 'Profit (PKR)'],
-      monthly.map((r) => {
-        const profit =
-          r.profit !== undefined
-            ? Number(r.profit)
-            : Number(r.sales || 0) -
-              Number(r.purchases || 0) -
-              Number(r.expenses || 0);
-        return [
-          formatMonthLabel(r.month),
-          r.orders,
-          r.sales,
-          r.purchases,
-          r.expenses,
-          profit,
-        ];
-      })
-    );
+  const handleExportRangeCsv = async () => {
+    const errMsg = validateExportRange(exportFrom, exportTo, today);
+    setExportValidationError(errMsg);
+    if (errMsg) {
+      toast.error(errMsg);
+      return;
+    }
+
+    try {
+      setExportingSales(true);
+      let rows;
+
+      if (api.isMock) {
+        const list = await api.getMonthlyReport({ from: exportFrom, to: exportTo });
+        const byMonth = new Map((Array.isArray(list) ? list : []).map((r) => [String(r.month).slice(0, 7), r]));
+        rows = listMonthsInRange(exportFrom, exportTo).map((monthKey) => {
+          const r = byMonth.get(monthKey.slice(0, 7));
+          const orders = Number(r?.orders || 0);
+          const sales = Number(r?.sales || 0);
+          const purchases = Number(r?.purchases || 0);
+          const expenses = Number(r?.expenses || 0);
+          const profit =
+            r?.profit !== undefined ? Number(r.profit) : sales - purchases - expenses;
+          return { month: monthKey, orders, sales, purchases, expenses, profit };
+        });
+      } else {
+        const [salesRes, expensesRes] = await Promise.all([
+          api.getSalesReport({ from: exportFrom, to: exportTo }),
+          api.getExpenses({ from: exportFrom, to: exportTo }),
+        ]);
+
+        const buckets = new Map();
+        for (const mKey of listMonthsInRange(exportFrom, exportTo)) {
+          buckets.set(mKey, {
+            month: mKey,
+            orders: 0,
+            sales: 0,
+            purchases: 0,
+            expenses: 0,
+            profit: 0,
+          });
+        }
+
+        for (const d of salesRes?.daily_sales || []) {
+          const mKey = `${String(d.day).slice(0, 7)}-01`;
+          const b = buckets.get(mKey);
+          if (b) {
+            b.orders += Number(d.orders || 0);
+            b.sales += Number(d.sales || 0);
+          }
+        }
+        for (const p of salesRes?.daily_purchases || []) {
+          const mKey = `${String(p.day).slice(0, 7)}-01`;
+          const b = buckets.get(mKey);
+          if (b) {
+            b.purchases += Number(p.purchases || 0);
+          }
+        }
+        for (const e of Array.isArray(expensesRes) ? expensesRes : []) {
+          const mKey = `${String(e.expense_date).slice(0, 7)}-01`;
+          const b = buckets.get(mKey);
+          if (b) {
+            b.expenses += Number(e.amount || 0);
+          }
+        }
+
+        rows = Array.from(buckets.values()).map((b) => ({
+          ...b,
+          profit: Math.round((b.sales - b.purchases - b.expenses) * 100) / 100,
+        }));
+      }
+
+      const totals = rows.reduce(
+        (acc, r) => ({
+          orders: acc.orders + Number(r.orders || 0),
+          sales: acc.sales + Number(r.sales || 0),
+          purchases: acc.purchases + Number(r.purchases || 0),
+          expenses: acc.expenses + Number(r.expenses || 0),
+          profit: acc.profit + Number(r.profit || 0),
+        }),
+        { orders: 0, sales: 0, purchases: 0, expenses: 0, profit: 0 }
+      );
+
+      downloadCsv(
+        `sales-report_${exportFrom}_to_${exportTo}.csv`,
+        ['Month', 'Orders', 'Sales (PKR)', 'Purchases (PKR)', 'Expenses (PKR)', 'Profit (PKR)'],
+        [
+          ...rows.map((r) => [
+            formatMonthLabel(r.month),
+            r.orders,
+            r.sales,
+            r.purchases,
+            r.expenses,
+            r.profit,
+          ]),
+          ['Total', totals.orders, totals.sales, totals.purchases, totals.expenses, totals.profit],
+        ],
+        { preambleRows: [['Date Range', `${exportFrom} to ${exportTo}`]] }
+      );
+      toast.success(`Exported sales-report_${exportFrom}_to_${exportTo}.csv`);
+    } catch (err) {
+      toast.error(err.message || 'Failed to export CSV');
+    } finally {
+      setExportingSales(false);
+    }
   };
 
-  const handleExportItemsCsv = () => {
-    downloadCsv(
-      `khan-dera-purchase-items-${selectedMonth || 'all'}.csv`,
-      ['Month', 'Item', 'Unit', 'Quantity', 'Amount (PKR)'],
-      purchaseItems.map((r) => [
-        formatMonthLabel(r.month || `${selectedMonth}-01`),
-        r.item_name,
-        r.unit,
-        r.qty,
-        r.amount,
-      ])
-    );
-  };
+  const handleExportItemsCsv = async () => {
+    const errMsg = validateExportRange(exportFrom, exportTo, today);
+    setExportValidationError(errMsg);
+    if (errMsg) {
+      toast.error(errMsg);
+      return;
+    }
 
-  const handleExportYearlyCsv = () => {
-    const byYear = new Map();
-    monthly.forEach((r) => {
-      const y = String(r.month || '').slice(0, 4);
-      if (!y) return;
-      const prev = byYear.get(y) || {
-        year: y,
-        orders: 0,
-        sales: 0,
-        purchases: 0,
-        expenses: 0,
-        profit: 0,
-      };
-      const profit =
-        r.profit !== undefined
-          ? Number(r.profit)
-          : Number(r.sales || 0) -
-            Number(r.purchases || 0) -
-            Number(r.expenses || 0);
-      byYear.set(y, {
-        year: y,
-        orders: prev.orders + Number(r.orders || 0),
-        sales: prev.sales + Number(r.sales || 0),
-        purchases: prev.purchases + Number(r.purchases || 0),
-        expenses: prev.expenses + Number(r.expenses || 0),
-        profit: prev.profit + profit,
-      });
-    });
-    const rows = Array.from(byYear.values()).sort((a, b) =>
-      a.year.localeCompare(b.year)
-    );
-    downloadCsv(
-      'khan-dera-yearly-report.csv',
-      ['Year', 'Orders', 'Sales (PKR)', 'Purchases (PKR)', 'Expenses (PKR)', 'Profit (PKR)'],
-      rows.map((r) => [
-        r.year,
-        r.orders,
-        r.sales,
-        r.purchases,
-        r.expenses,
-        r.profit,
-      ])
-    );
+    try {
+      setExportingItems(true);
+      const list = await api.getPurchaseItemsReport({ from: exportFrom, to: exportTo });
+      const rows = Array.isArray(list) ? list : [];
+      const totalQty = rows.reduce((s, r) => s + Number(r.qty || 0), 0);
+      const totalAmount = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
+
+      downloadCsv(
+        `purchase-items-report_${exportFrom}_to_${exportTo}.csv`,
+        ['Month', 'Item', 'Unit', 'Quantity', 'Amount (PKR)'],
+        [
+          ...rows.map((r) => [
+            formatMonthLabel(r.month),
+            r.item_name,
+            r.unit,
+            r.qty,
+            r.amount,
+          ]),
+          ['Total', '', '', totalQty, totalAmount],
+        ],
+        { preambleRows: [['Date Range', `${exportFrom} to ${exportTo}`]] }
+      );
+      toast.success(`Exported purchase-items-report_${exportFrom}_to_${exportTo}.csv`);
+    } catch (err) {
+      toast.error(err.message || 'Failed to export purchase items CSV');
+    } finally {
+      setExportingItems(false);
+    }
   };
 
   if (loading) {
@@ -246,23 +346,65 @@ export default function MonthlyReportPage() {
         title="Monthly Report"
         subtitle="Profit = Sales - Purchases - Expenses (cancelled orders excluded)"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              onClick={handleExportYearlyCsv}
-              disabled={monthly.length === 0}
-            >
-              <Download className="w-4 h-4" />
-              Export Yearly CSV
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={handleExportMonthlyCsv}
-              disabled={monthly.length === 0}
-            >
-              <Download className="w-4 h-4" />
-              Export Monthly CSV
-            </Button>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label
+                  htmlFor="report-export-from"
+                  className="block text-[11px] font-semibold text-[var(--pos-muted)] mb-0.5"
+                >
+                  From
+                </label>
+                <input
+                  id="report-export-from"
+                  type="date"
+                  max={today}
+                  value={exportFrom}
+                  onChange={(e) => {
+                    const nextFrom = e.target.value;
+                    setExportFrom(nextFrom);
+                    setExportValidationError(validateExportRange(nextFrom, exportTo, today));
+                  }}
+                  className="h-10 px-2.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-xs sm:text-sm text-[var(--pos-text)]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="report-export-to"
+                  className="block text-[11px] font-semibold text-[var(--pos-muted)] mb-0.5"
+                >
+                  To
+                </label>
+                <input
+                  id="report-export-to"
+                  type="date"
+                  max={today}
+                  value={exportTo}
+                  onChange={(e) => {
+                    const nextTo = e.target.value;
+                    setExportTo(nextTo);
+                    setExportValidationError(validateExportRange(exportFrom, nextTo, today));
+                  }}
+                  className="h-10 px-2.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-xs sm:text-sm text-[var(--pos-text)]"
+                />
+              </div>
+              <Button
+                variant="secondary"
+                onClick={handleExportRangeCsv}
+                disabled={exportingSales}
+              >
+                <Download className="w-4 h-4" />
+                {exportingSales ? 'Exporting...' : 'Export CSV'}
+              </Button>
+            </div>
+            {exportValidationError && (
+              <p
+                role="alert"
+                className="text-xs font-semibold text-[#DC2626] dark:text-red-400"
+              >
+                {exportValidationError}
+              </p>
+            )}
           </div>
         }
       />
@@ -443,10 +585,11 @@ export default function MonthlyReportPage() {
               variant="secondary"
               size="sm"
               onClick={handleExportItemsCsv}
-              disabled={purchaseItems.length === 0}
+              disabled={exportingItems}
+              title={`Export purchase items for ${exportFrom || '...'} to ${exportTo || '...'}`}
             >
               <Download className="w-4 h-4" />
-              Export Items CSV
+              {exportingItems ? 'Exporting...' : 'Export Items CSV'}
             </Button>
           </div>
         }
