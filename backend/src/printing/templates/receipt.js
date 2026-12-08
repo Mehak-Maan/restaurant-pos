@@ -100,9 +100,6 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
   // Order metadata
   const dateTime = formatOrderDateTime(order);
   pushLine(lrLine(`Order #${order.order_no ?? '-'}`, dateTime));
-  if (order.serial_no !== undefined && order.serial_no !== null) {
-    pushLines(wrapText(`Serial #${order.serial_no}`));
-  }
   if (order.cashier_name) {
     pushLines(wrapText(`Cashier: ${order.cashier_name}`));
   }
