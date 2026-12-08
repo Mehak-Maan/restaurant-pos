@@ -10,6 +10,7 @@ import {
   toAscii,
   wrapText,
 } from './format.js';
+import { RECEIPT_CREDIT_LINES } from './brand.js';
 
 // OWNER: Zeenat. Customer receipt (cashier printer, Bixolon SRP-350plusIII = SLIP_WIDTH characters per line).
 // Input: an order object shaped like frontend/src/mock/orders.json, plus the settings object.
@@ -214,6 +215,10 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
 
   pushLine(divider('-'));
   pushLines(centerWrapped(footer));
+  pushLine('');
+  for (const creditLine of RECEIPT_CREDIT_LINES) {
+    pushLines(centerWrapped(creditLine, SLIP_WIDTH), { font: 'B', align: 'center' });
+  }
 
   return { lines, styles };
 }

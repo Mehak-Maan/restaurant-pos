@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildReceipt, buildReceiptFormatted } from '../src/printing/templates/receipt.js';
 import { buildKitchenTicket } from '../src/printing/templates/kitchenTicket.js';
+import { buildZReport } from '../src/printing/templates/zReport.js';
 import { buildEscPosBuffer } from '../src/printing/escpos.js';
 import { SLIP_WIDTH } from '../src/printing/templates/format.js';
 
@@ -118,6 +119,43 @@ test('raw ESC/POS buffer turns size and bold ON/OFF around header, TOTAL, Cash R
     const expected = Buffer.concat([BOLD_ON, Buffer.from(`${line}\n`, 'ascii'), BOLD_OFF]);
     assert.equal(buf.includes(expected), true);
   }
+
+  const FONT_A = Buffer.from([0x1b, 0x4d, 0x00]);
+  const FONT_B = Buffer.from([0x1b, 0x4d, 0x01]);
+  for (const creditText of ['Computer Software developed by Gen-Z Tech', '(ph # 03127413847)']) {
+    const expectedCredit = Buffer.concat([
+      FONT_B,
+      ALIGN_CENTER,
+      Buffer.from(`${creditText}\n`, 'ascii'),
+      ALIGN_LEFT,
+      FONT_A,
+    ]);
+    assert.equal(buf.includes(expectedCredit), true);
+  }
+});
+
+test('appends centered Font B Gen-Z Tech credit lines at the bottom of customer receipt only', () => {
+  const { lines, styles } = buildReceiptFormatted(baseOrder, {});
+  const n = lines.length;
+
+  assert.equal(lines[n - 3], '');
+  assert.equal(lines[n - 2].trim(), 'Computer Software developed by Gen-Z Tech');
+  assert.equal(lines[n - 1], '            (ph # 03127413847)');
+  assert.deepEqual(styles[n - 2], { font: 'B', align: 'center' });
+  assert.deepEqual(styles[n - 1], { font: 'B', align: 'center' });
+  assert.ok(lines.every((l) => l.length <= SLIP_WIDTH));
+
+  const kitchen = buildKitchenTicket(baseOrder);
+  assert.equal(
+    kitchen.some((l) => /Gen-Z Tech|03127413847/.test(l)),
+    false
+  );
+
+  const zReport = buildZReport({ opening_cash: 1000, closing_cash: 1000, expected_cash: 1000 }, {});
+  assert.equal(
+    zReport.some((l) => /Gen-Z Tech|03127413847/.test(l)),
+    false
+  );
 });
 
 test('kitchen ticket remains untouched and has no prices', () => {

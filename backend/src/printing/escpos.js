@@ -2,6 +2,8 @@ const ESC = 0x1b;
 const GS = 0x1d;
 
 const CMD_INIT = Buffer.from([ESC, 0x40]); // ESC @
+const CMD_FONT_A = Buffer.from([ESC, 0x4d, 0x00]); // ESC M 0 (normal Font A)
+const CMD_FONT_B = Buffer.from([ESC, 0x4d, 0x01]); // ESC M 1 (smaller Font B)
 const CMD_BOLD_ON = Buffer.from([ESC, 0x45, 0x01]); // ESC E 1 (bold on)
 const CMD_BOLD_OFF = Buffer.from([ESC, 0x45, 0x00]); // ESC E 0 (bold off)
 const CMD_ALIGN_LEFT = Buffer.from([ESC, 0x61, 0x00]); // ESC a 0 (left align)
@@ -94,7 +96,7 @@ function toAsciiBytes(text) {
 /**
  * Converts slip text lines into a raw ESC/POS buffer.
  * Lines starting with "##" print in double width/height.
- * Optional options.lineStyles[i] applies { bold, size: 'normal'|'double'|'double-height', align: 'left'|'center' }.
+ * Optional options.lineStyles[i] applies { bold, size: 'normal'|'double'|'double-height', align: 'left'|'center', font: 'A'|'B' }.
  */
 export function buildEscPosBuffer(lines, options = {}) {
   const opts = resolveEscPosOptions(options);
@@ -110,8 +112,10 @@ export function buildEscPosBuffer(lines, options = {}) {
       const size = style.size || 'normal';
       const bold = Boolean(style.bold);
       const center = style.align === 'center';
+      const fontB = style.font === 'B';
       const text = center ? line.trim() : line;
 
+      if (fontB) chunks.push(CMD_FONT_B);
       if (size === 'double') chunks.push(CMD_DOUBLE_ON);
       else if (size === 'double-height') chunks.push(CMD_DOUBLE_HEIGHT_ON);
       if (bold) chunks.push(CMD_BOLD_ON);
@@ -122,6 +126,7 @@ export function buildEscPosBuffer(lines, options = {}) {
       if (center) chunks.push(CMD_ALIGN_LEFT);
       if (bold) chunks.push(CMD_BOLD_OFF);
       if (size === 'double' || size === 'double-height') chunks.push(CMD_DOUBLE_OFF);
+      if (fontB) chunks.push(CMD_FONT_A);
     } else if (line.startsWith('##')) {
       chunks.push(CMD_DOUBLE_ON, toAsciiBytes(line.slice(2).trimStart()), nl, CMD_DOUBLE_OFF);
     } else {

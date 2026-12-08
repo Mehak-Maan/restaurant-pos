@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { buildReceipt, buildReceiptFormatted } from './receipt.js';
 import { buildKitchenTicket } from './kitchenTicket.js';
+import { buildZReport } from './zReport.js';
 import { buildEscPosBuffer } from '../escpos.js';
 import { SLIP_WIDTH } from './format.js';
 
@@ -240,5 +241,36 @@ describe('receipt header formatting, long names, and ESC/POS bytes', () => {
       const expectedBold = Buffer.concat([BOLD_ON, Buffer.from(`${targetLine}\n`, 'ascii'), BOLD_OFF]);
       expect(buf.includes(expectedBold)).toBe(true);
     }
+
+    const FONT_A = Buffer.from([0x1b, 0x4d, 0x00]);
+    const FONT_B = Buffer.from([0x1b, 0x4d, 0x01]);
+    for (const creditText of ['Computer Software developed by Gen-Z Tech', '(ph # 03127413847)']) {
+      const expectedCredit = Buffer.concat([
+        FONT_B,
+        ALIGN_CENTER,
+        Buffer.from(`${creditText}\n`, 'ascii'),
+        ALIGN_LEFT,
+        FONT_A,
+      ]);
+      expect(buf.includes(expectedCredit)).toBe(true);
+    }
+  });
+
+  test('appends centered Font B Gen-Z Tech credit lines at the bottom of customer receipt only', () => {
+    const { lines, styles } = buildReceiptFormatted(baseOrder, {});
+    const n = lines.length;
+
+    expect(lines[n - 3]).toBe('');
+    expect(lines[n - 2].trim()).toBe('Computer Software developed by Gen-Z Tech');
+    expect(lines[n - 1]).toBe('            (ph # 03127413847)');
+    expect(styles[n - 2]).toEqual({ font: 'B', align: 'center' });
+    expect(styles[n - 1]).toEqual({ font: 'B', align: 'center' });
+    expect(lines.every((l) => l.length <= SLIP_WIDTH)).toBe(true);
+
+    const kitchen = buildKitchenTicket(baseOrder);
+    expect(kitchen.some((l) => /Gen-Z Tech|03127413847/.test(l))).toBe(false);
+
+    const zReport = buildZReport({ opening_cash: 1000, closing_cash: 1000, expected_cash: 1000 }, {});
+    expect(zReport.some((l) => /Gen-Z Tech|03127413847/.test(l))).toBe(false);
   });
 });
