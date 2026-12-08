@@ -45,17 +45,38 @@ test('receipt splits restaurant name into two centered lines and keeps all plain
   assert.ok(lines.every((l) => !/[^\x20-\x7E]|^##/.test(l)));
   assert.ok(lines.includes('Cash Received                     Rs 1,000'));
   assert.ok(lines.includes('Change                              Rs 300'));
+  assert.ok(lines.includes('Payment: CASH'));
+  assert.equal(
+    lines.some((l) => /Status:\s*PAID/i.test(l)),
+    false
+  );
 });
 
-test('Cash Received and Change appear only for paid cash orders, not unpaid/card/online', () => {
+test('Cash Received and Change appear only for paid cash orders, and Status: UNPAID shows for unpaid orders', () => {
+  const unpaidCash = buildReceipt(
+    { ...baseOrder, payment_method: 'cash', payment_status: 'unpaid', amount_received: 1000 },
+    {}
+  );
+  assert.ok(unpaidCash.includes('Payment: CASH               Status: UNPAID'));
+  assert.equal(
+    unpaidCash.some((l) => /Cash Received|Change/.test(l)),
+    false
+  );
+  assert.ok(unpaidCash.every((l) => l.length <= SLIP_WIDTH));
+
+  const pending = buildReceipt(
+    { ...baseOrder, payment_method: null, payment_status: 'unpaid' },
+    {}
+  );
+  assert.ok(pending.includes('Payment: Pending'));
+
   for (const overrides of [
-    { payment_method: 'cash', payment_status: 'unpaid', amount_received: 1000 },
     { payment_method: 'card', payment_status: 'paid', amount_received: 1000 },
     { payment_method: 'online', payment_status: 'paid', amount_received: 1000 },
   ]) {
     const lines = buildReceipt({ ...baseOrder, ...overrides }, {});
     assert.equal(
-      lines.some((l) => /Cash Received|Change/.test(l)),
+      lines.some((l) => /Cash Received|Change|Status:\s*PAID/.test(l)),
       false
     );
     assert.ok(lines.every((l) => l.length <= SLIP_WIDTH));
@@ -122,38 +143,34 @@ test('raw ESC/POS buffer turns size and bold ON/OFF around header, TOTAL, Cash R
 
   const FONT_A = Buffer.from([0x1b, 0x4d, 0x00]);
   const FONT_B = Buffer.from([0x1b, 0x4d, 0x01]);
-  for (const creditText of ['Computer Software developed by Gen-Z Tech', '(ph # 03127413847)']) {
-    const expectedCredit = Buffer.concat([
-      FONT_B,
-      ALIGN_CENTER,
-      Buffer.from(`${creditText}\n`, 'ascii'),
-      ALIGN_LEFT,
-      FONT_A,
-    ]);
-    assert.equal(buf.includes(expectedCredit), true);
-  }
+  const expectedCredit = Buffer.concat([
+    ALIGN_CENTER,
+    FONT_B,
+    Buffer.from('Software by Gen-Z Tech | 0312-7413847\n', 'ascii'),
+    FONT_A,
+    ALIGN_LEFT,
+  ]);
+  assert.equal(buf.includes(expectedCredit), true);
 });
 
-test('appends centered Font B Gen-Z Tech credit lines at the bottom of customer receipt only', () => {
+test('appends one-line centered Font B Gen-Z Tech credit at the bottom of customer receipt only', () => {
   const { lines, styles } = buildReceiptFormatted(baseOrder, {});
   const n = lines.length;
 
-  assert.equal(lines[n - 3], '');
-  assert.equal(lines[n - 2].trim(), 'Computer Software developed by Gen-Z Tech');
-  assert.equal(lines[n - 1], '            (ph # 03127413847)');
-  assert.deepEqual(styles[n - 2], { font: 'B', align: 'center' });
+  assert.equal(lines[n - 2], '');
+  assert.equal(lines[n - 1], '  Software by Gen-Z Tech | 0312-7413847');
   assert.deepEqual(styles[n - 1], { font: 'B', align: 'center' });
   assert.ok(lines.every((l) => l.length <= SLIP_WIDTH));
 
   const kitchen = buildKitchenTicket(baseOrder);
   assert.equal(
-    kitchen.some((l) => /Gen-Z Tech|03127413847/.test(l)),
+    kitchen.some((l) => /Gen-Z Tech|0312-?7413847/.test(l)),
     false
   );
 
   const zReport = buildZReport({ opening_cash: 1000, closing_cash: 1000, expected_cash: 1000 }, {});
   assert.equal(
-    zReport.some((l) => /Gen-Z Tech|03127413847/.test(l)),
+    zReport.some((l) => /Gen-Z Tech|0312-?7413847/.test(l)),
     false
   );
 });

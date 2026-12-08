@@ -115,18 +115,18 @@ export function buildEscPosBuffer(lines, options = {}) {
       const fontB = style.font === 'B';
       const text = center ? line.trim() : line;
 
-      if (fontB) chunks.push(CMD_FONT_B);
       if (size === 'double') chunks.push(CMD_DOUBLE_ON);
       else if (size === 'double-height') chunks.push(CMD_DOUBLE_HEIGHT_ON);
       if (bold) chunks.push(CMD_BOLD_ON);
       if (center) chunks.push(CMD_ALIGN_CENTER);
+      if (fontB) chunks.push(CMD_FONT_B);
 
       chunks.push(toAsciiBytes(text), nl);
 
+      if (fontB) chunks.push(CMD_FONT_A);
       if (center) chunks.push(CMD_ALIGN_LEFT);
       if (bold) chunks.push(CMD_BOLD_OFF);
       if (size === 'double' || size === 'double-height') chunks.push(CMD_DOUBLE_OFF);
-      if (fontB) chunks.push(CMD_FONT_A);
     } else if (line.startsWith('##')) {
       chunks.push(CMD_DOUBLE_ON, toAsciiBytes(line.slice(2).trimStart()), nl, CMD_DOUBLE_OFF);
     } else {

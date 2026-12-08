@@ -203,14 +203,13 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
 
   if (order.payment_method) {
     const payMethod = toAscii(order.payment_method).toUpperCase();
-    const payStatus = order.payment_status === 'paid' ? 'PAID' : 'UNPAID';
-    pushLine(lrLine(`Payment: ${payMethod}`, `Status: ${payStatus}`));
+    if (order.payment_status === 'paid') {
+      pushLine(`Payment: ${payMethod}`);
+    } else {
+      pushLine(lrLine(`Payment: ${payMethod}`, 'Status: UNPAID'));
+    }
   } else {
-    pushLine(
-      order.payment_status === 'paid'
-        ? lrLine('Payment: Pending', 'Status: PAID')
-        : 'Payment: Pending'
-    );
+    pushLine('Payment: Pending');
   }
 
   pushLine(divider('-'));

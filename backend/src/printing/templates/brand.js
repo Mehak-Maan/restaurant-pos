@@ -1,7 +1,7 @@
 export const SOFTWARE_CREDIT_NAME = 'Gen-Z Tech';
 export const SOFTWARE_CREDIT_PHONE = '03127413847';
+export const SOFTWARE_CREDIT_PHONE_DISPLAY = `${SOFTWARE_CREDIT_PHONE.slice(0, 4)}-${SOFTWARE_CREDIT_PHONE.slice(4)}`;
 
 export const RECEIPT_CREDIT_LINES = [
-  `Computer Software developed by ${SOFTWARE_CREDIT_NAME}`,
-  `(ph # ${SOFTWARE_CREDIT_PHONE})`,
+  `Software by ${SOFTWARE_CREDIT_NAME} | ${SOFTWARE_CREDIT_PHONE_DISPLAY}`,
 ];

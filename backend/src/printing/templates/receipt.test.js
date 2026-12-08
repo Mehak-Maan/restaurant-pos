@@ -128,36 +128,45 @@ describe('receipt unit price lines for qty > 1', () => {
 });
 
 describe('receipt online and card payment lines', () => {
-  test('prints Payment: ONLINE without Cash Received or Change lines', () => {
+  test('prints Payment: ONLINE without Status: PAID, Cash Received, or Change lines', () => {
     const lines = linesFor({
       payment_method: 'online',
       payment_status: 'paid',
       amount_received: 2000,
     });
 
-    expect(lines).toContain('Payment: ONLINE               Status: PAID');
+    expect(lines).toContain('Payment: ONLINE');
+    expect(lines.some((line) => /Status:\s*PAID/i.test(line))).toBe(false);
     expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
     expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
   });
 
-  test('prints Payment: CARD without Cash Received or Change lines', () => {
+  test('prints Payment: CARD without Status: PAID, Cash Received, or Change lines', () => {
     const lines = linesFor({
       payment_method: 'card',
       payment_status: 'paid',
       amount_received: 2000,
     });
 
-    expect(lines).toContain('Payment: CARD                 Status: PAID');
+    expect(lines).toContain('Payment: CARD');
+    expect(lines.some((line) => /Status:\s*PAID/i.test(line))).toBe(false);
     expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
     expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
   });
 
-  test('does not print Cash Received or Change for unpaid cash orders', () => {
+  test('shows Status: UNPAID and hides Cash Received/Change for unpaid orders', () => {
     const lines = linesFor({
       payment_method: 'cash',
       payment_status: 'unpaid',
       amount_received: 1000,
     });
+
+    expect(lines).toContain('Payment: CASH               Status: UNPAID');
+    expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
+
+    const pendingLines = linesFor({ payment_method: null, payment_status: 'unpaid' });
+    expect(pendingLines).toContain('Payment: Pending');
+  });
 
     expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
   });
@@ -244,33 +253,29 @@ describe('receipt header formatting, long names, and ESC/POS bytes', () => {
 
     const FONT_A = Buffer.from([0x1b, 0x4d, 0x00]);
     const FONT_B = Buffer.from([0x1b, 0x4d, 0x01]);
-    for (const creditText of ['Computer Software developed by Gen-Z Tech', '(ph # 03127413847)']) {
-      const expectedCredit = Buffer.concat([
-        FONT_B,
-        ALIGN_CENTER,
-        Buffer.from(`${creditText}\n`, 'ascii'),
-        ALIGN_LEFT,
-        FONT_A,
-      ]);
-      expect(buf.includes(expectedCredit)).toBe(true);
-    }
+    const expectedCredit = Buffer.concat([
+      ALIGN_CENTER,
+      FONT_B,
+      Buffer.from('Software by Gen-Z Tech | 0312-7413847\n', 'ascii'),
+      FONT_A,
+      ALIGN_LEFT,
+    ]);
+    expect(buf.includes(expectedCredit)).toBe(true);
   });
 
-  test('appends centered Font B Gen-Z Tech credit lines at the bottom of customer receipt only', () => {
+  test('appends one-line centered Font B Gen-Z Tech credit at the bottom of customer receipt only', () => {
     const { lines, styles } = buildReceiptFormatted(baseOrder, {});
     const n = lines.length;
 
-    expect(lines[n - 3]).toBe('');
-    expect(lines[n - 2].trim()).toBe('Computer Software developed by Gen-Z Tech');
-    expect(lines[n - 1]).toBe('            (ph # 03127413847)');
-    expect(styles[n - 2]).toEqual({ font: 'B', align: 'center' });
+    expect(lines[n - 2]).toBe('');
+    expect(lines[n - 1]).toBe('  Software by Gen-Z Tech | 0312-7413847');
     expect(styles[n - 1]).toEqual({ font: 'B', align: 'center' });
     expect(lines.every((l) => l.length <= SLIP_WIDTH)).toBe(true);
 
     const kitchen = buildKitchenTicket(baseOrder);
-    expect(kitchen.some((l) => /Gen-Z Tech|03127413847/.test(l))).toBe(false);
+    expect(kitchen.some((l) => /Gen-Z Tech|0312-?7413847/.test(l))).toBe(false);
 
     const zReport = buildZReport({ opening_cash: 1000, closing_cash: 1000, expected_cash: 1000 }, {});
-    expect(zReport.some((l) => /Gen-Z Tech|03127413847/.test(l))).toBe(false);
+    expect(zReport.some((l) => /Gen-Z Tech|0312-?7413847/.test(l))).toBe(false);
   });
 });
