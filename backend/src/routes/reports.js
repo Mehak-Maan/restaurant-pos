@@ -13,6 +13,30 @@ import {
 } from '../utils/helpers.js';
 
 const router = Router();
+const VALID_PAYMENT_METHODS = ['cash', 'card', 'online'];
+const MAX_REPORT_RANGE_DAYS = 366;
+
+function resolveMonthParamRange(monthParam) {
+  const raw = String(monthParam);
+  if (!/^\d{4}-\d{2}$/.test(raw) || !isValidDateString(`${raw}-01`)) {
+    throw new HttpError(400, 'month must be in YYYY-MM format');
+  }
+  const [year, month] = raw.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    from: `${raw}-01`,
+    to: `${raw}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+function assertRangeWithinMaxDays(from, to, maxDays = MAX_REPORT_RANGE_DAYS) {
+  const fromMs = Date.parse(`${from}T00:00:00Z`);
+  const toMs = Date.parse(`${to}T00:00:00Z`);
+  const inclusiveDays = Math.round((toMs - fromMs) / 86400000) + 1;
+  if (inclusiveDays > maxDays) {
+    throw new HttpError(400, `Date range cannot exceed ${maxDays} days`);
+  }
+}
 
 async function getTopItems(from, to, limit = 10) {
   const { rows } = await query(
@@ -111,33 +135,91 @@ router.get('/reports/top-items', requireAuth, requireRole('admin'), async (req, 
 
 router.get('/reports/monthly', requireAuth, requireRole('admin'), async (req, res) => {
   try {
-    const { from, to } = req.query;
-    const conditions = [];
-    const params = [];
+    const rawFrom = req.query.from !== undefined && req.query.from !== '' ? String(req.query.from) : null;
+    const rawTo = req.query.to !== undefined && req.query.to !== '' ? String(req.query.to) : null;
+    const rawMonth = req.query.month !== undefined && req.query.month !== '' ? String(req.query.month) : null;
 
-    if (from !== undefined && from !== '') {
-      if (!isValidDateString(String(from))) {
-        throw new HttpError(400, 'from must be a valid YYYY-MM-DD date');
-      }
-      params.push(String(from));
-      conditions.push(`month >= date_trunc('month', $${params.length}::date)::date`);
-    }
-    if (to !== undefined && to !== '') {
-      if (!isValidDateString(String(to))) {
-        throw new HttpError(400, 'to must be a valid YYYY-MM-DD date');
-      }
-      params.push(String(to));
-      conditions.push(`month <= date_trunc('month', $${params.length}::date)::date`);
-    }
+    let rows;
+    if (!rawFrom && !rawTo && !rawMonth) {
+      ({ rows } = await query(
+        `SELECT to_char(month, 'YYYY-MM-DD') AS month, orders, sales, purchases, expenses, profit
+         FROM v_monthly_summary
+         ORDER BY month ASC`
+      ));
+    } else {
+      let from = rawFrom;
+      let to = rawTo;
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const { rows } = await query(
-      `SELECT to_char(month, 'YYYY-MM-DD') AS month, orders, sales, purchases, expenses, profit
-       FROM v_monthly_summary
-       ${whereClause}
-       ORDER BY month ASC`,
-      params
-    );
+      if (!from && !to && rawMonth) {
+        ({ from, to } = resolveMonthParamRange(rawMonth));
+      } else {
+        if (from !== null && !isValidDateString(from)) {
+          throw new HttpError(400, 'from must be a valid YYYY-MM-DD date');
+        }
+        if (to !== null && !isValidDateString(to)) {
+          throw new HttpError(400, 'to must be a valid YYYY-MM-DD date');
+        }
+        if (from !== null && to !== null) {
+          if (from > to) {
+            throw new HttpError(400, 'from date cannot be after to date');
+          }
+          assertRangeWithinMaxDays(from, to);
+        }
+      }
+
+      ({ rows } = await query(
+        `WITH filtered_orders AS (
+           SELECT order_date, total
+           FROM orders
+           WHERE status <> 'cancelled'
+             AND ($1::date IS NULL OR order_date >= $1::date)
+             AND ($2::date IS NULL OR order_date <= $2::date)
+         ),
+         filtered_purchases AS (
+           SELECT purchase_date, total_amount
+           FROM purchases
+           WHERE ($1::date IS NULL OR purchase_date >= $1::date)
+             AND ($2::date IS NULL OR purchase_date <= $2::date)
+         ),
+         filtered_expenses AS (
+           SELECT expense_date, amount
+           FROM expenses
+           WHERE ($1::date IS NULL OR expense_date >= $1::date)
+             AND ($2::date IS NULL OR expense_date <= $2::date)
+         ),
+         mo AS (
+           SELECT date_trunc('month', order_date)::date AS month FROM filtered_orders
+           UNION
+           SELECT date_trunc('month', purchase_date)::date AS month FROM filtered_purchases
+           UNION
+           SELECT date_trunc('month', expense_date)::date AS month FROM filtered_expenses
+         ),
+         s AS (
+           SELECT date_trunc('month', order_date)::date AS month, COUNT(*) AS orders, SUM(total) AS sales
+           FROM filtered_orders GROUP BY 1
+         ),
+         p AS (
+           SELECT date_trunc('month', purchase_date)::date AS month, SUM(total_amount) AS purchases
+           FROM filtered_purchases GROUP BY 1
+         ),
+         e AS (
+           SELECT date_trunc('month', expense_date)::date AS month, SUM(amount) AS expenses
+           FROM filtered_expenses GROUP BY 1
+         )
+         SELECT to_char(mo.month, 'YYYY-MM-DD') AS month,
+                COALESCE(s.orders, 0)    AS orders,
+                COALESCE(s.sales, 0)     AS sales,
+                COALESCE(p.purchases, 0) AS purchases,
+                COALESCE(e.expenses, 0)  AS expenses,
+                COALESCE(s.sales, 0) - COALESCE(p.purchases, 0) - COALESCE(e.expenses, 0) AS profit
+         FROM mo
+         LEFT JOIN s ON s.month = mo.month
+         LEFT JOIN p ON p.month = mo.month
+         LEFT JOIN e ON e.month = mo.month
+         ORDER BY mo.month ASC`,
+        [from, to]
+      ));
+    }
 
     return res.json(
       rows.map((r) => ({
@@ -162,17 +244,11 @@ router.get('/reports/purchase-items', requireAuth, requireRole('admin'), async (
     if (req.query.from || req.query.to) {
       ({ from, to } = resolveDateRange(req.query.from, req.query.to));
     } else if (req.query.month) {
-      const monthParam = String(req.query.month);
-      if (!/^\d{4}-\d{2}$/.test(monthParam) || !isValidDateString(`${monthParam}-01`)) {
-        throw new HttpError(400, 'month must be in YYYY-MM format');
-      }
-      const [year, month] = monthParam.split('-').map(Number);
-      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-      from = `${monthParam}-01`;
-      to = `${monthParam}-${String(lastDay).padStart(2, '0')}`;
+      ({ from, to } = resolveMonthParamRange(req.query.month));
     } else {
       ({ from, to } = resolveDateRange(undefined, undefined));
     }
+    assertRangeWithinMaxDays(from, to);
 
     const { rows } = await query(
       `SELECT to_char(date_trunc('month', p.purchase_date)::date, 'YYYY-MM-DD') AS month,
@@ -325,17 +401,28 @@ router.get('/reports/export', requireAuth, requireRole('admin'), async (req, res
 
     const { from, to } = resolveDateRange(req.query.from, req.query.to);
 
+    let paymentMethod = null;
+    if (req.query.payment_method !== undefined && req.query.payment_method !== '') {
+      const rawMethod = String(req.query.payment_method);
+      if (!VALID_PAYMENT_METHODS.includes(rawMethod)) {
+        throw new HttpError(400, 'payment_method must be one of: cash, card, online');
+      }
+      paymentMethod = rawMethod;
+    }
+
     let csv;
     if (type === 'sales') {
+      const exportParams = paymentMethod ? [from, to, paymentMethod] : [from, to];
+      const paymentFilterClause = paymentMethod ? ' AND payment_method = $3' : '';
       const { rows } = await query(
         `SELECT to_char(order_date, 'YYYY-MM-DD') AS order_date, order_no, order_type,
                 status, subtotal, discount, tax_amount, service_charge, delivery_charge,
                 total, payment_method, payment_status, customer_name
          FROM orders
          WHERE status <> 'cancelled'
-           AND order_date BETWEEN $1::date AND $2::date
+           AND order_date BETWEEN $1::date AND $2::date${paymentFilterClause}
          ORDER BY order_date ASC, order_no ASC`,
-        [from, to]
+        exportParams
       );
       csv = toCsv(
         [

@@ -118,7 +118,7 @@ CREATE TABLE orders (
     delivery_charge  NUMERIC(10,2) NOT NULL DEFAULT 0,
     total            NUMERIC(10,2) NOT NULL DEFAULT 0,
     amount_received  NUMERIC(10,2) CHECK (amount_received >= 0),   -- cash handed over (cash payments)
-    payment_method   TEXT          CHECK (payment_method IN ('cash', 'card')),
+    payment_method   TEXT          CHECK (payment_method IN ('cash', 'card', 'online')),
     payment_status   TEXT          NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('paid', 'unpaid', 'refunded')),
     notes            TEXT,
     cancellation_reason TEXT,

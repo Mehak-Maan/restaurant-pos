@@ -19,7 +19,7 @@ const router = Router();
 
 const VALID_ORDER_TYPES = ['dine_in', 'takeaway', 'delivery'];
 const VALID_ORDER_STATUSES = ['placed', 'completed', 'cancelled'];
-const VALID_PAYMENT_METHODS = ['cash', 'card'];
+const VALID_PAYMENT_METHODS = ['cash', 'card', 'online'];
 const VALID_PAYMENT_STATUSES = ['paid', 'unpaid', 'refunded'];
 
 function normalizeStatusInput(status) {
@@ -60,7 +60,7 @@ function validateOrderRequest(body) {
   const normalizedPaymentMethod =
     payment_method === undefined || payment_method === '' ? null : payment_method;
   if (normalizedPaymentMethod !== null && !VALID_PAYMENT_METHODS.includes(normalizedPaymentMethod)) {
-    return { error: 'payment_method must be one of: cash, card, or null' };
+    return { error: 'payment_method must be one of: cash, card, online, or null' };
   }
 
   let parsedAmountReceived;
@@ -404,7 +404,7 @@ router.get('/orders', requireAuth, requireRole('admin', 'cashier'), async (req, 
       } else if (VALID_PAYMENT_METHODS.includes(rawMethod)) {
         filterPaymentMethod = rawMethod;
       } else {
-        throw new HttpError(400, 'payment_method must be one of: cash, card, unpaid');
+        throw new HttpError(400, 'payment_method must be one of: cash, card, online, unpaid');
       }
     }
 
@@ -607,7 +607,7 @@ router.patch('/orders/:id/payment', requireAuth, requireRole('admin', 'cashier')
     if (payment_method !== undefined) {
       nextMethodInput = payment_method === '' ? null : payment_method;
       if (nextMethodInput !== null && !VALID_PAYMENT_METHODS.includes(nextMethodInput)) {
-        throw new HttpError(400, 'payment_method must be one of: cash, card, or null');
+        throw new HttpError(400, 'payment_method must be one of: cash, card, online, or null');
       }
     }
 

@@ -17,7 +17,7 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
    1. Create the empty `restaurant_pos` database (`createdb`).
    2. Load `docs\schema.sql` (creates tables).
    3. Load `docs\seed_menu.sql` (loads the menu).
-   4. Configure `backend\.env` and run `npm install` then `npm run migrate` in `backend\` (applies all `001`–`012` migrations safely in order and records them in `schema_migrations`).
+   4. Configure `backend\.env` and run `npm install` then `npm run migrate` in `backend\` (applies all `001`–`013` migrations safely in order and records them in `schema_migrations`).
 
    First, open **PowerShell** and run steps 1–3 (replace `5432` with your port if different, and replace `YOUR_PASSWORD`):
 
@@ -31,7 +31,7 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
 
    Then configure `backend\.env` in Section 2 and run `npm run migrate` (step 4). You do **not** need to run the `.sql` files in `docs\migrations\` manually — `npm run migrate` tracks them in `schema_migrations`, safely handles older databases that already applied earlier filenames, and stops on the first error if anything goes wrong.
 
-   Migrations applied in order (`001`–`012`):
+   Migrations applied in order (`001`–`013`):
    - `001_print_jobs_last_attempt.sql` — print retry timestamp
    - `002_menu_items_archived.sql` — menu item archiving (`is_archived`)
    - `003_users_token_version.sql` — JWT revocation (`token_version`)
@@ -44,6 +44,7 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
    - `010_shifts.sql` — `shifts` table for Z-report shift open/close
    - `011_shift_id_on_orders.sql` — link orders to shifts (`shift_id`)
    - `012_orders_cancelled_at.sql` — cancellation timestamp & shift (`cancelled_at`, `cancelled_shift_id`) for Z-report refunds
+   - `013_payment_method_online.sql` — re-allow `online` payment method alongside `cash` and `card`
 
 ---
 
@@ -77,7 +78,7 @@ This guide explains how to set up the Khan Dera Restaurant POS system on the res
    cd C:\restaurant-pos\backend
    npm install
    npm run migrate -- --status   # check which migrations are pending
-   npm run migrate               # apply pending migrations (001-012)
+   npm run migrate               # apply pending migrations (001-013)
    ```
 
 4. Build the frontend so the backend serves `/pos` and `/admin` directly on port `4000`:

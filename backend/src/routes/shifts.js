@@ -142,8 +142,10 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
         details: {
           sales_total: summary.salesTotal,
           cash_sales_gross: summary.cashSalesGross,
+          online_sales: summary.onlineSales,
           cash_refunds: summary.cashRefunds,
           card_refunds: summary.cardRefunds,
+          online_refunds: summary.onlineRefunds,
           expected_cash: expectedCash,
           variance,
         },
@@ -175,6 +177,7 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
           refunds_total: shift.refunds_total,
           cash_refunds: summary.cashRefunds,
           card_refunds: summary.cardRefunds,
+          online_refunds: summary.onlineRefunds,
           discounts_total: shift.discounts_total,
           expected_cash: shift.expected_cash,
           variance: shift.variance,
@@ -193,6 +196,7 @@ router.post('/shifts/close', requireAuth, requireRole('admin', 'cashier'), async
         cash_sales_gross: summary.cashSalesGross,
         cash_refunds: summary.cashRefunds,
         card_refunds: summary.cardRefunds,
+        online_refunds: summary.onlineRefunds,
       },
       summary: { ...summary, expectedCash, variance },
       print: printResult ? { ok: true, result: printResult } : { ok: false, error: printError },
@@ -246,6 +250,7 @@ router.get('/shifts', requireAuth, requireRole('admin', 'cashier'), async (req, 
       cash_sales_gross: row.summary?.cashSalesGross ?? row.cash_sales,
       cash_refunds: row.summary?.cashRefunds ?? row.refunds_total,
       card_refunds: row.summary?.cardRefunds ?? 0,
+      online_refunds: row.summary?.onlineRefunds ?? 0,
     }));
     res.json(enriched);
   } catch (err) {
