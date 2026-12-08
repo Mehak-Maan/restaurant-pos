@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { buildReceipt } from './receipt.js';
+import { buildReceipt, buildReceiptFormatted } from './receipt.js';
 import { buildKitchenTicket } from './kitchenTicket.js';
+import { buildEscPosBuffer } from '../escpos.js';
 import { SLIP_WIDTH } from './format.js';
 
 const baseOrder = {
@@ -148,5 +149,96 @@ describe('receipt online and card payment lines', () => {
     expect(lines).toContain('Payment: CARD                 Status: PAID');
     expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
     expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
+  });
+
+  test('does not print Cash Received or Change for unpaid cash orders', () => {
+    const lines = linesFor({
+      payment_method: 'cash',
+      payment_status: 'unpaid',
+      amount_received: 1000,
+    });
+
+    expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
+  });
+});
+
+describe('receipt header formatting, long names, and ESC/POS bytes', () => {
+  test('splits default restaurant name into centered KHAN DERA and RESTAURANT & FAST FOOD lines', () => {
+    const { lines, styles } = buildReceiptFormatted(
+      { ...baseOrder, amount_received: 1000 },
+      {
+        restaurant_name: 'Khan Dera Restaurant & Fast Food',
+        address: 'Main Majhi Sultan Road, Near 482 Adda',
+        phone: '0329-0187845',
+      }
+    );
+
+    expect(lines[0].trim()).toBe('KHAN DERA');
+    expect(lines[1].trim()).toBe('RESTAURANT & FAST FOOD');
+    expect(styles[0]).toEqual({ bold: true, size: 'double', align: 'center' });
+    expect(styles[1]).toEqual({ bold: true, size: 'normal' });
+    expect(styles[2]).toBeNull();
+    expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
+    expect(lines.every((line) => !/[^\x20-\x7E]|^##/.test(line))).toBe(true);
+  });
+
+  test('handles long restaurant names (>21 and >42 chars) without crashing or overflowing', () => {
+    const over21 = buildReceiptFormatted(baseOrder, {
+      restaurant_name: 'The Grand Royal Palace Restaurant & Grill',
+    });
+    expect(over21.lines.every((l) => l.length <= SLIP_WIDTH)).toBe(true);
+    expect(over21.styles[0]?.size).toBe('double-height');
+
+    const over42Spaces = buildReceiptFormatted(baseOrder, {
+      restaurant_name: 'Al Madina Royal Heritage Traditional Pakistani Restaurant & Grill House',
+    });
+    expect(over42Spaces.lines.every((l) => l.length <= SLIP_WIDTH)).toBe(true);
+    expect(over42Spaces.lines[0].trim().length).toBeGreaterThan(0);
+
+    const over42SingleWord = buildReceiptFormatted(baseOrder, {
+      restaurant_name: 'A'.repeat(55),
+    });
+    expect(over42SingleWord.lines.every((l) => l.length <= SLIP_WIDTH)).toBe(true);
+    expect(over42SingleWord.styles[0]?.size).toBe('double-height');
+  });
+
+  test('emits ESC/POS double-size and bold ON/OFF bytes around header, TOTAL, Cash Received, and Change', () => {
+    const { lines, styles } = buildReceiptFormatted(
+      { ...baseOrder, amount_received: 1000 },
+      { restaurant_name: 'Khan Dera Restaurant & Fast Food' }
+    );
+    const buf = buildEscPosBuffer(lines, { lineStyles: styles });
+
+    const BOLD_ON = Buffer.from([0x1b, 0x45, 0x01]);
+    const BOLD_OFF = Buffer.from([0x1b, 0x45, 0x00]);
+    const DOUBLE_ON = Buffer.from([0x1d, 0x21, 0x11]);
+    const DOUBLE_OFF = Buffer.from([0x1d, 0x21, 0x00]);
+    const ALIGN_CENTER = Buffer.from([0x1b, 0x61, 0x01]);
+    const ALIGN_LEFT = Buffer.from([0x1b, 0x61, 0x00]);
+
+    const expectedHeaderLine0 = Buffer.concat([
+      DOUBLE_ON,
+      BOLD_ON,
+      ALIGN_CENTER,
+      Buffer.from('KHAN DERA\n', 'ascii'),
+      ALIGN_LEFT,
+      BOLD_OFF,
+      DOUBLE_OFF,
+    ]);
+    expect(buf.includes(expectedHeaderLine0)).toBe(true);
+
+    const expectedHeaderLine1 = Buffer.concat([
+      BOLD_ON,
+      Buffer.from(`${lines[1]}\n`, 'ascii'),
+      BOLD_OFF,
+    ]);
+    expect(buf.includes(expectedHeaderLine1)).toBe(true);
+
+    for (const prefix of ['TOTAL', 'Cash Received', 'Change']) {
+      const targetLine = lines.find((l) => l.startsWith(prefix));
+      expect(targetLine).toBeDefined();
+      const expectedBold = Buffer.concat([BOLD_ON, Buffer.from(`${targetLine}\n`, 'ascii'), BOLD_OFF]);
+      expect(buf.includes(expectedBold)).toBe(true);
+    }
   });
 });

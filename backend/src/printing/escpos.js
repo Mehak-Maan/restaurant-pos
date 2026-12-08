@@ -2,6 +2,11 @@ const ESC = 0x1b;
 const GS = 0x1d;
 
 const CMD_INIT = Buffer.from([ESC, 0x40]); // ESC @
+const CMD_BOLD_ON = Buffer.from([ESC, 0x45, 0x01]); // ESC E 1 (bold on)
+const CMD_BOLD_OFF = Buffer.from([ESC, 0x45, 0x00]); // ESC E 0 (bold off)
+const CMD_ALIGN_LEFT = Buffer.from([ESC, 0x61, 0x00]); // ESC a 0 (left align)
+const CMD_ALIGN_CENTER = Buffer.from([ESC, 0x61, 0x01]); // ESC a 1 (center align)
+const CMD_DOUBLE_HEIGHT_ON = Buffer.from([GS, 0x21, 0x01]); // GS ! 0x01 (1x width, 2x height)
 const CMD_DOUBLE_ON = Buffer.from([GS, 0x21, 0x11]); // GS ! 0x11 (2x width & height)
 const CMD_DOUBLE_OFF = Buffer.from([GS, 0x21, 0x00]); // GS ! 0x00 (normal size)
 const CMD_FEED_4 = Buffer.from('\n\n\n\n', 'ascii');
@@ -89,15 +94,35 @@ function toAsciiBytes(text) {
 /**
  * Converts slip text lines into a raw ESC/POS buffer.
  * Lines starting with "##" print in double width/height.
+ * Optional options.lineStyles[i] applies { bold, size: 'normal'|'double'|'double-height', align: 'left'|'center' }.
  */
 export function buildEscPosBuffer(lines, options = {}) {
   const opts = resolveEscPosOptions(options);
+  const lineStyles = Array.isArray(options.lineStyles) ? options.lineStyles : null;
   const chunks = [CMD_INIT];
   const nl = Buffer.from([0x0a]);
 
-  for (const rawLine of lines) {
-    const line = String(rawLine ?? '');
-    if (line.startsWith('##')) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = String(lines[i] ?? '');
+    const style = lineStyles?.[i] || null;
+
+    if (style) {
+      const size = style.size || 'normal';
+      const bold = Boolean(style.bold);
+      const center = style.align === 'center';
+      const text = center ? line.trim() : line;
+
+      if (size === 'double') chunks.push(CMD_DOUBLE_ON);
+      else if (size === 'double-height') chunks.push(CMD_DOUBLE_HEIGHT_ON);
+      if (bold) chunks.push(CMD_BOLD_ON);
+      if (center) chunks.push(CMD_ALIGN_CENTER);
+
+      chunks.push(toAsciiBytes(text), nl);
+
+      if (center) chunks.push(CMD_ALIGN_LEFT);
+      if (bold) chunks.push(CMD_BOLD_OFF);
+      if (size === 'double' || size === 'double-height') chunks.push(CMD_DOUBLE_OFF);
+    } else if (line.startsWith('##')) {
       chunks.push(CMD_DOUBLE_ON, toAsciiBytes(line.slice(2).trimStart()), nl, CMD_DOUBLE_OFF);
     } else {
       chunks.push(toAsciiBytes(line), nl);

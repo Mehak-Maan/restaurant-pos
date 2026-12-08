@@ -15,27 +15,95 @@ import {
 // Input: an order object shaped like frontend/src/mock/orders.json, plus the settings object.
 // Output: array of text lines (plain ASCII, max SLIP_WIDTH chars per line).
 
-export function buildReceipt(order = {}, settings = {}) {
+const DOUBLE_WIDTH_LIMIT = Math.floor(SLIP_WIDTH / 2); // 21 chars in 2x width mode
+const SUBTITLE_KEYWORDS = new Set([
+  'RESTAURANT',
+  'CAFE',
+  'HOTEL',
+  'BAKERY',
+  'KITCHEN',
+  'GRILL',
+  'BISTRO',
+  'SWEETS',
+  'BBQ',
+  'PAKWAN',
+]);
+
+function splitRestaurantName(rawName) {
+  const clean = toAscii(rawName).toUpperCase();
+  if (!clean) return { primary: '', secondary: '' };
+
+  const words = clean.split(' ').filter(Boolean);
+  const splitIdx = words.findIndex((w, i) => i >= 1 && SUBTITLE_KEYWORDS.has(w));
+  if (splitIdx !== -1) {
+    return {
+      primary: words.slice(0, splitIdx).join(' '),
+      secondary: words.slice(splitIdx).join(' '),
+    };
+  }
+
+  if (clean.length <= DOUBLE_WIDTH_LIMIT || words.length < 2 || words[0].length > DOUBLE_WIDTH_LIMIT) {
+    return { primary: clean, secondary: '' };
+  }
+
+  const primaryWords = [];
+  let len = 0;
+  for (const w of words) {
+    const nextLen = len === 0 ? w.length : len + 1 + w.length;
+    if (nextLen <= DOUBLE_WIDTH_LIMIT) {
+      primaryWords.push(w);
+      len = nextLen;
+    } else {
+      break;
+    }
+  }
+  return {
+    primary: primaryWords.join(' '),
+    secondary: words.slice(primaryWords.length).join(' '),
+  };
+}
+
+export function buildReceiptFormatted(order = {}, settings = {}) {
   const lines = [];
-  const restaurantName = settings.restaurant_name || 'Khan Dera Restaurant & Fast Food';
+  const styles = [];
+  const pushLine = (text, style = null) => {
+    lines.push(String(text).slice(0, SLIP_WIDTH));
+    styles.push(style);
+  };
+  const pushLines = (list, style = null) => {
+    for (const item of list) pushLine(item, style);
+  };
+
+  const rawName = toAscii(settings.restaurant_name) ? settings.restaurant_name : 'Khan Dera Restaurant & Fast Food';
   const address = settings.address || '';
   const phone = settings.phone || '';
   const footer = settings.receipt_footer || 'Thank you for dining with us!';
 
-  // Header (centered)
-  lines.push(...centerWrapped(restaurantName.toUpperCase()));
-  if (address) lines.push(...centerWrapped(address));
-  if (phone) lines.push(...centerWrapped(`Tel: ${phone}`));
-  lines.push(divider('='));
+  // Header (centered; primary part double size when <= 21 chars, else double-height only)
+  const { primary, secondary } = splitRestaurantName(rawName);
+  const primaryLines = centerWrapped(primary, SLIP_WIDTH);
+  const useDoubleWidth =
+    primaryLines.length === 1 && primaryLines[0].trim().length <= DOUBLE_WIDTH_LIMIT;
+  pushLines(primaryLines, {
+    bold: true,
+    size: useDoubleWidth ? 'double' : 'double-height',
+    ...(useDoubleWidth ? { align: 'center' } : {}),
+  });
+  if (secondary) {
+    pushLines(centerWrapped(secondary, SLIP_WIDTH), { bold: true, size: 'normal' });
+  }
+  if (address) pushLines(centerWrapped(address));
+  if (phone) pushLines(centerWrapped(`Tel: ${phone}`));
+  pushLine(divider('='));
 
   // Order metadata
   const dateTime = formatOrderDateTime(order);
-  lines.push(lrLine(`Order #${order.order_no ?? '-'}`, dateTime));
+  pushLine(lrLine(`Order #${order.order_no ?? '-'}`, dateTime));
   if (order.serial_no !== undefined && order.serial_no !== null) {
-    lines.push(...wrapText(`Serial #${order.serial_no}`));
+    pushLines(wrapText(`Serial #${order.serial_no}`));
   }
   if (order.cashier_name) {
-    lines.push(...wrapText(`Cashier: ${order.cashier_name}`));
+    pushLines(wrapText(`Cashier: ${order.cashier_name}`));
   }
 
   const typeLabel = formatOrderTypeLabel(order.order_type);
@@ -45,24 +113,24 @@ export function buildReceipt(order = {}, settings = {}) {
       : order.customer_name
         ? toAscii(order.customer_name)
         : '';
-  lines.push(lrLine(`Type: ${typeLabel}`, tableOrGuest));
+  pushLine(lrLine(`Type: ${typeLabel}`, tableOrGuest));
 
   if (order.customer_phone) {
-    lines.push(...wrapText(`Phone: ${order.customer_phone}`));
+    pushLines(wrapText(`Phone: ${order.customer_phone}`));
   }
   if (order.delivery_address) {
-    lines.push(...wrapText(`Address: ${order.delivery_address}`));
+    pushLines(wrapText(`Address: ${order.delivery_address}`));
   }
 
   const QTY_COL_WIDTH = 3;
   const AMOUNT_COL_WIDTH = 10;
   const NAME_COL_WIDTH = SLIP_WIDTH - QTY_COL_WIDTH - AMOUNT_COL_WIDTH - 2;
 
-  lines.push(divider('-'));
-  lines.push(
+  pushLine(divider('-'));
+  pushLine(
     `${'ITEM'.padEnd(NAME_COL_WIDTH, ' ')} ${'QTY'.padStart(QTY_COL_WIDTH, ' ')} ${'AMOUNT'.padStart(AMOUNT_COL_WIDTH, ' ')}`
   );
-  lines.push(divider('-'));
+  pushLine(divider('-'));
 
   // Items
   for (const item of order.items || []) {
@@ -86,38 +154,38 @@ export function buildReceipt(order = {}, settings = {}) {
     const rightPart = `${qtyStr} ${amtStr}`;
     const firstNameWidth = Math.max(1, SLIP_WIDTH - rightPart.length - 1);
     const firstName = nameLines[0].slice(0, firstNameWidth).padEnd(firstNameWidth, ' ');
-    lines.push(`${firstName} ${rightPart}`);
+    pushLine(`${firstName} ${rightPart}`);
 
     for (let i = 1; i < nameLines.length; i++) {
-      lines.push(nameLines[i]);
+      pushLine(nameLines[i]);
     }
 
     if (qty > 1) {
-      lines.push(`  @ ${formatMoney(unitPrice)} each`);
+      pushLine(`  @ ${formatMoney(unitPrice)} each`);
     }
   }
 
-  lines.push(divider('-'));
+  pushLine(divider('-'));
 
   // Totals
-  lines.push(lrLine('Subtotal', formatMoney(order.subtotal)));
+  pushLine(lrLine('Subtotal', formatMoney(order.subtotal)));
   if (Number(order.discount || 0) > 0) {
-    lines.push(lrLine('Discount', `-${formatMoney(order.discount)}`));
+    pushLine(lrLine('Discount', `-${formatMoney(order.discount)}`));
   }
   if (Number(order.tax_amount || 0) > 0) {
     const pct = Number(order.tax_percent || 0);
-    lines.push(lrLine(pct > 0 ? `Tax (${pct}%)` : 'Tax', formatMoney(order.tax_amount)));
+    pushLine(lrLine(pct > 0 ? `Tax (${pct}%)` : 'Tax', formatMoney(order.tax_amount)));
   }
   if (Number(order.service_charge || 0) > 0) {
-    lines.push(lrLine('Service Charge', formatMoney(order.service_charge)));
+    pushLine(lrLine('Service Charge', formatMoney(order.service_charge)));
   }
   if (Number(order.delivery_charge || 0) > 0) {
-    lines.push(lrLine('Delivery Charge', formatMoney(order.delivery_charge)));
+    pushLine(lrLine('Delivery Charge', formatMoney(order.delivery_charge)));
   }
 
-  lines.push(divider('='));
-  lines.push(lrLine('TOTAL', formatMoney(order.total)));
-  lines.push(divider('='));
+  pushLine(divider('='));
+  pushLine(lrLine('TOTAL', formatMoney(order.total)), { bold: true, size: 'normal' });
+  pushLine(divider('='));
 
   // Cash tender: only paid cash orders with an entered amount produce this pair
   const isCashPaid =
@@ -126,26 +194,30 @@ export function buildReceipt(order = {}, settings = {}) {
   if (isCashPaid && order.amount_received !== null && order.amount_received !== undefined) {
     const received = Number(order.amount_received);
     const change = received - Number(order.total || 0);
-    lines.push(lrLine('Cash Received', formatMoney(received)));
+    pushLine(lrLine('Cash Received', formatMoney(received)), { bold: true, size: 'normal' });
     if (change > 0) {
-      lines.push(lrLine('Change', formatMoney(change)));
+      pushLine(lrLine('Change', formatMoney(change)), { bold: true, size: 'normal' });
     }
   }
 
   if (order.payment_method) {
     const payMethod = toAscii(order.payment_method).toUpperCase();
     const payStatus = order.payment_status === 'paid' ? 'PAID' : 'UNPAID';
-    lines.push(lrLine(`Payment: ${payMethod}`, `Status: ${payStatus}`));
+    pushLine(lrLine(`Payment: ${payMethod}`, `Status: ${payStatus}`));
   } else {
-    lines.push(
+    pushLine(
       order.payment_status === 'paid'
         ? lrLine('Payment: Pending', 'Status: PAID')
         : 'Payment: Pending'
     );
   }
 
-  lines.push(divider('-'));
-  lines.push(...centerWrapped(footer));
+  pushLine(divider('-'));
+  pushLines(centerWrapped(footer));
 
-  return lines.map((line) => line.slice(0, SLIP_WIDTH));
+  return { lines, styles };
+}
+
+export function buildReceipt(order = {}, settings = {}) {
+  return buildReceiptFormatted(order, settings).lines;
 }
