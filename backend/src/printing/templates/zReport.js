@@ -32,13 +32,13 @@ export function buildZReport(shift = {}, settings = {}) {
   lines.push(lrLine('Sales Total (net)', formatMoney(shift.sales_total)));
   lines.push(lrLine('  Cash Sales (gross)', formatMoney(shift.cash_sales_gross ?? shift.cash_sales)));
   lines.push(lrLine('  Card Sales', formatMoney(shift.card_sales)));
-  lines.push(lrLine('  Online Sales', formatMoney(shift.online_sales)));
+  lines.push(lrLine('  Online Sales', formatMoney(shift.online_sales ?? 0)));
   lines.push(lrLine('Cash Refunds (drawer)', `-${formatMoney(shift.cash_refunds ?? shift.refunds_total)}`));
   lines.push(lrLine('Card Refunds (card)', formatMoney(shift.card_refunds ?? 0)));
   lines.push(lrLine('Online Refunds (online)', formatMoney(shift.online_refunds ?? 0)));
   lines.push(lrLine('Discounts', `-${formatMoney(shift.discounts_total)}`));
   if (Number(shift.card_refunds ?? 0) > 0 || Number(shift.online_refunds ?? 0) > 0) {
-    lines.push(...wrapSafe('Note: Card/online refunds not cash drawer.'));
+    lines.push(...wrapSafe('Note: Card/online refunds do not deduct from cash drawer.'));
   }
   lines.push(divider('='));
 

@@ -452,6 +452,7 @@ function computeMockShiftSummary(shift) {
   let salesTotal = 0;
   let cashSalesGross = 0;
   let cardSales = 0;
+  let onlineSales = 0;
   let discountsTotal = 0;
   let ordersCount = 0;
   let cancelledCount = 0;
@@ -470,14 +471,17 @@ function computeMockShiftSummary(shift) {
     if (o.payment_status === 'paid') {
       if (o.payment_method === 'cash') cashSalesGross += total;
       else if (o.payment_method === 'card') cardSales += total;
+      else if (o.payment_method === 'online') onlineSales += total;
     }
   }
   let cashRefunds = 0;
   let cardRefunds = 0;
+  let onlineRefunds = 0;
   for (const o of cancelledInShift) {
     const total = Number(o.total || 0);
     if (o.payment_method === 'cash') cashRefunds += total;
     else if (o.payment_method === 'card') cardRefunds += total;
+    else if (o.payment_method === 'online') onlineRefunds += total;
   }
   const openingCash = Number(shift.opening_cash || 0);
   const expectedCash = openingCash + cashSalesGross - cashRefunds;
@@ -486,8 +490,10 @@ function computeMockShiftSummary(shift) {
     cashSalesGross,
     cashSales: cashSalesGross,
     cardSales,
+    onlineSales,
     cashRefunds,
     cardRefunds,
+    onlineRefunds,
     refundsTotal: cashRefunds,
     discountsTotal,
     ordersCount,
@@ -1005,7 +1011,7 @@ function mockDeleteExpense(id) {
   return wait({ ok: true, id: Number(id), deleted: removed });
 }
 
-function mockGetMonthlyReport(year) {
+function mockGetMonthlyReport(arg) {
   const byMonth = new Map();
   for (const row of reportsExtra.monthly || []) {
     byMonth.set(row.month, { ...row });
@@ -1041,8 +1047,13 @@ function mockGetMonthlyReport(year) {
     byMonth.set(monthKey, row);
   }
   let list = Array.from(byMonth.values()).sort((a, b) => a.month.localeCompare(b.month));
-  if (year) {
-    const prefix = String(year);
+  if (arg && typeof arg === 'object') {
+    const fromMonth = arg.from ? `${String(arg.from).slice(0, 7)}-01` : '';
+    const toMonth = arg.to ? `${String(arg.to).slice(0, 7)}-01` : '';
+    if (fromMonth) list = list.filter((r) => r.month >= fromMonth);
+    if (toMonth) list = list.filter((r) => r.month <= toMonth);
+  } else if (arg) {
+    const prefix = String(arg);
     list = list.filter((r) => r.month.startsWith(prefix));
   }
   return wait(list);
@@ -1408,12 +1419,19 @@ export const api = {
     const query = qs.toString();
     return request('GET', `/reports/top-items${query ? `?${query}` : ''}`);
   },
-  getMonthlyReport: (year) => {
-    if (USE_MOCK) return mockGetMonthlyReport(year);
-    const qs = year
-      ? `?from=${encodeURIComponent(`${year}-01-01`)}&to=${encodeURIComponent(`${year}-12-31`)}`
-      : '';
-    return request('GET', `/reports/monthly${qs}`);
+  getMonthlyReport: (arg) => {
+    if (USE_MOCK) return mockGetMonthlyReport(arg);
+    const params =
+      arg && typeof arg === 'object'
+        ? arg
+        : arg
+          ? { from: `${arg}-01-01`, to: `${arg}-12-31` }
+          : {};
+    const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    const query = qs.toString();
+    return request('GET', `/reports/monthly${query ? `?${query}` : ''}`);
   },
   getPurchaseItemsReport: (params = {}) => {
     if (USE_MOCK) return mockGetPurchaseItemsReport(params);

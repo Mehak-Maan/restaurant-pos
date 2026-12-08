@@ -31,6 +31,30 @@ describe('ZReportCard & normalizeZReport', () => {
     expect(screen.getByTestId('zreport-variance')).toHaveTextContent('Rs 0');
   });
 
+  it('tracks online sales and online refunds without adding or deducting from cash drawer', () => {
+    render(
+      <ZReportCard
+        report={{
+          openingCash: 1000,
+          salesTotal: 3400,
+          cashSalesGross: 2000,
+          cardSales: 0,
+          onlineSales: 1400,
+          cashRefunds: 0,
+          cardRefunds: 0,
+          onlineRefunds: 500,
+          expectedCash: 3000,
+          ordersCount: 2,
+          cancelledCount: 1,
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('zreport-online-sales')).toHaveTextContent('Rs 1,400');
+    expect(screen.getByTestId('zreport-online-refunds')).toHaveTextContent('Rs 500');
+    expect(screen.getByTestId('zreport-expected-cash')).toHaveTextContent('Rs 3,000');
+  });
+
   it('normalizes snake_case shift payload from GET /shifts including summary fallback', () => {
     const normalized = normalizeZReport({
       id: 4,

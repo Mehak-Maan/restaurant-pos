@@ -21,19 +21,30 @@ export function formatOrderType(type) {
   return type || '-';
 }
 
-export function downloadCsv(filename, headers, rows) {
+export function formatPaymentMethod(method) {
+  const m = String(method || '').trim().toLowerCase();
+  if (m === 'cash') return 'Cash';
+  if (m === 'card') return 'Card';
+  if (m === 'online') return 'Online';
+  return method || '-';
+}
+
+export function downloadCsv(filename, headers, rows, { preambleRows = [] } = {}) {
   const escapeCell = (val) => {
     const str = val === null || val === undefined ? '' : String(val);
-    if (/[",\n]/.test(str)) {
+    if (/[",\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;
   };
   const csvLines = [
+    ...preambleRows.map((row) => row.map(escapeCell).join(',')),
     headers.map(escapeCell).join(','),
     ...rows.map((row) => row.map(escapeCell).join(',')),
   ];
-  const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\uFEFF' + csvLines.join('\r\n') + '\r\n'], {
+    type: 'text/csv;charset=utf-8;',
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
