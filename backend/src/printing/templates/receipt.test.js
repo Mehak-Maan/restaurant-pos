@@ -278,7 +278,7 @@ describe('receipt header formatting, long names, and ESC/POS bytes', () => {
     expect(zReport.some((l) => /Gen-Z Tech|0312-?7413847/.test(l))).toBe(false);
   });
 
-  test('omits Serial # line from customer receipt even when serial_no is set, while kitchen ticket keeps it', () => {
+  test('omits Serial # line from both customer receipt and kitchen ticket even when serial_no is set', () => {
     const withSerial = { ...baseOrder, serial_no: 42 };
     const receipt = buildReceipt(withSerial, {});
     expect(receipt.some((l) => /Serial\s*#/i.test(l))).toBe(false);
@@ -286,7 +286,8 @@ describe('receipt header formatting, long names, and ESC/POS bytes', () => {
     expect(receipt.every((l) => l.length <= SLIP_WIDTH)).toBe(true);
 
     const kitchen = buildKitchenTicket(withSerial);
-    expect(kitchen.some((l) => l.trim() === 'Serial #42')).toBe(true);
+    expect(kitchen.some((l) => /Serial\s*#/i.test(l))).toBe(false);
+    expect(kitchen.some((l) => l.trim() === 'ORDER #12')).toBe(true);
     expect(kitchen.every((l) => l.length <= SLIP_WIDTH)).toBe(true);
   });
 });
