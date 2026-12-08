@@ -41,7 +41,7 @@ export function resolveCashierPrinterName(settings, cfg = config) {
 }
 
 export function resolveKitchenPrinterName(settings, cfg = config) {
-  const fromSettings = settings?.kitchen_printer_name?.trim();
+  const fromSettings = settings?.kitchen_printer_name?.trim() || settings?.kitchen_printer?.trim();
   if (fromSettings) {
     return fromSettings;
   }
@@ -49,7 +49,33 @@ export function resolveKitchenPrinterName(settings, cfg = config) {
   if (fromEnv) {
     return fromEnv;
   }
+  warnKitchenFallbackOnce();
   return resolveCashierPrinterName(settings, cfg);
+}
+
+let warnedKitchenFallback = false;
+function warnKitchenFallbackOnce() {
+  if (warnedKitchenFallback) return;
+  warnedKitchenFallback = true;
+  console.warn(
+    '[printing] No kitchen printer configured (settings.kitchen_printer_name / KITCHEN_PRINTER); falling back to cashier printer'
+  );
+}
+
+export function evaluatePrinterStatus(printerInfo, enabled = config.printerStatusCheck) {
+  if (!enabled || !printerInfo) {
+    return { ok: true, reason: null };
+  }
+  const workOffline = printerInfo.workOffline === true;
+  const statusText = String(printerInfo.printerStatus ?? '').trim();
+  const isOfflineStatus = /\bOffline\b/i.test(statusText);
+  if (workOffline || isOfflineStatus) {
+    return {
+      ok: false,
+      reason: `Printer is offline (WorkOffline=${workOffline}, PrinterStatus=${statusText || 'unknown'})`,
+    };
+  }
+  return { ok: true, reason: null };
 }
 
 export function resolveWindowsPrinterName(printer, settings, cfg = config) {
@@ -185,18 +211,22 @@ async function printToWindowsSpooler(printerName, buffer) {
   await fs.writeFile(tempFile, buffer);
 
   try {
+    const psArgs = [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      RAW_PRINT_SCRIPT,
+      printerName,
+      tempFile,
+    ];
+    if (config.printerStatusCheck) {
+      psArgs.push('-CheckStatus');
+    }
     await execFileAsync(
       'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        RAW_PRINT_SCRIPT,
-        printerName,
-        tempFile,
-      ],
+      psArgs,
       { timeout: WINDOWS_TIMEOUT_MS, windowsHide: true }
     );
     return `windows://${printerName}`;

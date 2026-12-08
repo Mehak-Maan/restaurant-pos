@@ -1,9 +1,27 @@
 param(
   [Parameter(Mandatory = $true)][string]$PrinterName,
-  [Parameter(Mandatory = $true)][string]$FilePath
+  [Parameter(Mandatory = $true)][string]$FilePath,
+  [switch]$CheckStatus
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($CheckStatus) {
+  try {
+    $printer = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+    if ($null -ne $printer) {
+      $statusStr = if ($null -ne $printer.PrinterStatus) { $printer.PrinterStatus.ToString() } else { '' }
+      if ($printer.WorkOffline -eq $true -or $statusStr -match '\bOffline\b') {
+        throw "Printer '$PrinterName' is offline (WorkOffline=$($printer.WorkOffline), PrinterStatus=$statusStr)"
+      }
+    }
+  } catch {
+    if ($_.Exception.Message -like "Printer '*is offline*") {
+      throw
+    }
+    # Conservative: never fail on unknown or unsupported Get-Printer errors
+  }
+}
 
 Add-Type -TypeDefinition @"
 using System;

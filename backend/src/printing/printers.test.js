@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  evaluatePrinterStatus,
   resolveCashierPrinterName,
   resolveKitchenPrinterName,
   resolveWindowsPrinterName,
@@ -16,6 +17,10 @@ describe('printer name resolution and drawer gating', () => {
     expect(
       resolveKitchenPrinterName({ kitchen_printer_name: 'Kitchen Override', cashier_printer: 'Cashier DB' }, cfg)
     ).toBe('Kitchen Override');
+
+    expect(
+      resolveKitchenPrinterName({ kitchen_printer: 'Kitchen Alt Override', cashier_printer: 'Cashier DB' }, cfg)
+    ).toBe('Kitchen Alt Override');
 
     expect(
       resolveKitchenPrinterName({ cashier_printer: 'Cashier DB' }, cfg)
@@ -46,5 +51,26 @@ describe('printer name resolution and drawer gating', () => {
     expect(shouldOpenDrawer('kitchen', cfg)).toBe(false);
     expect(shouldOpenDrawer('cashier', { openDrawer: false })).toBe(false);
     expect(shouldOpenDrawer('kitchen', { openDrawer: false })).toBe(false);
+  });
+
+  test('evaluatePrinterStatus fails only when enabled and clearly offline', () => {
+    expect(evaluatePrinterStatus({ workOffline: true, printerStatus: 'Offline' }, false)).toEqual({
+      ok: true,
+      reason: null,
+    });
+    expect(evaluatePrinterStatus({ workOffline: true, printerStatus: 'Normal' }, true).ok).toBe(false);
+    expect(evaluatePrinterStatus({ workOffline: false, printerStatus: 'Offline' }, true).ok).toBe(false);
+    expect(evaluatePrinterStatus({ workOffline: false, printerStatus: 'Normal' }, true)).toEqual({
+      ok: true,
+      reason: null,
+    });
+    expect(evaluatePrinterStatus({ workOffline: false, printerStatus: 'Unknown' }, true)).toEqual({
+      ok: true,
+      reason: null,
+    });
+    expect(evaluatePrinterStatus(null, true)).toEqual({
+      ok: true,
+      reason: null,
+    });
   });
 });
