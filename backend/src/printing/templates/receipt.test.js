@@ -154,18 +154,19 @@ describe('receipt online and card payment lines', () => {
     expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
   });
 
-  test('shows Status: UNPAID and hides Cash Received/Change for unpaid orders', () => {
-    const lines = linesFor({
-      payment_method: 'cash',
-      payment_status: 'unpaid',
-      amount_received: 1000,
-    });
-
-    expect(lines).toContain('Payment: CASH               Status: UNPAID');
-    expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
-
-    const pendingLines = linesFor({ payment_method: null, payment_status: 'unpaid' });
-    expect(pendingLines).toContain('Payment: Pending');
+  test('prints no Payment, Pending, Unpaid, or Status text on unpaid orders and no double separator', () => {
+    for (const unpaid of [
+      { payment_method: 'cash', payment_status: 'unpaid', amount_received: 1000 },
+      { payment_method: null, payment_status: 'unpaid', order_type: 'delivery' },
+    ]) {
+      const lines = linesFor(unpaid);
+      expect(lines.some((line) => /Pending|Unpaid|Status|Payment:|Cash Received|Change/i.test(line))).toBe(false);
+      // No double separator between TOTAL's === and thank-you line
+      const totalDividerIdx = lines.lastIndexOf('==========================================');
+      expect(totalDividerIdx).toBeGreaterThan(-1);
+      expect(lines[totalDividerIdx + 1]).toContain('Thank you');
+      expect(lines.every((line) => line.length <= SLIP_WIDTH)).toBe(true);
+    }
   });
 
     expect(lines.some((line) => /Cash Received|Change/.test(line))).toBe(false);
@@ -254,6 +255,7 @@ describe('receipt header formatting, long names, and ESC/POS bytes', () => {
     const FONT_A = Buffer.from([0x1b, 0x4d, 0x00]);
     const FONT_B = Buffer.from([0x1b, 0x4d, 0x01]);
     const expectedCredit = Buffer.concat([
+      Buffer.from('\n', 'ascii'),
       ALIGN_CENTER,
       FONT_B,
       Buffer.from('Software by Gen-Z Tech | 0312-7413847\n', 'ascii'),

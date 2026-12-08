@@ -52,29 +52,28 @@ test('receipt splits restaurant name into two centered lines and keeps all plain
   );
 });
 
-test('Cash Received and Change appear only for paid cash orders, and Status: UNPAID shows for unpaid orders', () => {
-  const unpaidCash = buildReceipt(
-    { ...baseOrder, payment_method: 'cash', payment_status: 'unpaid', amount_received: 1000 },
-    {}
-  );
-  assert.ok(unpaidCash.includes('Payment: CASH               Status: UNPAID'));
-  assert.equal(
-    unpaidCash.some((l) => /Cash Received|Change/.test(l)),
-    false
-  );
-  assert.ok(unpaidCash.every((l) => l.length <= SLIP_WIDTH));
-
-  const pending = buildReceipt(
-    { ...baseOrder, payment_method: null, payment_status: 'unpaid' },
-    {}
-  );
-  assert.ok(pending.includes('Payment: Pending'));
+test('unpaid orders omit Pending/Unpaid/Status/Payment lines and avoid double separators', () => {
+  for (const overrides of [
+    { payment_method: 'cash', payment_status: 'unpaid', amount_received: 1000 },
+    { payment_method: null, payment_status: 'unpaid', order_type: 'delivery' },
+  ]) {
+    const lines = buildReceipt({ ...baseOrder, ...overrides }, {});
+    assert.equal(
+      lines.some((l) => /Pending|Unpaid|Status|Payment:|Cash Received|Change/i.test(l)),
+      false
+    );
+    const totalDividerIdx = lines.lastIndexOf('==========================================');
+    assert.ok(totalDividerIdx > -1);
+    assert.ok(lines[totalDividerIdx + 1].includes('Thank you'));
+    assert.ok(lines.every((l) => l.length <= SLIP_WIDTH));
+  }
 
   for (const overrides of [
     { payment_method: 'card', payment_status: 'paid', amount_received: 1000 },
     { payment_method: 'online', payment_status: 'paid', amount_received: 1000 },
   ]) {
     const lines = buildReceipt({ ...baseOrder, ...overrides }, {});
+    assert.ok(lines.includes(`Payment: ${overrides.payment_method.toUpperCase()}`));
     assert.equal(
       lines.some((l) => /Cash Received|Change|Status:\s*PAID/.test(l)),
       false
@@ -144,6 +143,7 @@ test('raw ESC/POS buffer turns size and bold ON/OFF around header, TOTAL, Cash R
   const FONT_A = Buffer.from([0x1b, 0x4d, 0x00]);
   const FONT_B = Buffer.from([0x1b, 0x4d, 0x01]);
   const expectedCredit = Buffer.concat([
+    Buffer.from('\n', 'ascii'),
     ALIGN_CENTER,
     FONT_B,
     Buffer.from('Software by Gen-Z Tech | 0312-7413847\n', 'ascii'),

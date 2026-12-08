@@ -189,9 +189,10 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
   pushLine(divider('='));
 
   // Cash tender: only paid cash orders with an entered amount produce this pair
+  let hasPaymentSection = false;
+  const isPaid = String(order.payment_status || '').trim().toLowerCase() === 'paid';
   const isCashPaid =
-    String(order.payment_method || '').trim().toLowerCase() === 'cash' &&
-    String(order.payment_status || '').trim().toLowerCase() === 'paid';
+    String(order.payment_method || '').trim().toLowerCase() === 'cash' && isPaid;
   if (isCashPaid && order.amount_received !== null && order.amount_received !== undefined) {
     const received = Number(order.amount_received);
     const change = received - Number(order.total || 0);
@@ -199,20 +200,18 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
     if (change > 0) {
       pushLine(lrLine('Change', formatMoney(change)), { bold: true, size: 'normal' });
     }
+    hasPaymentSection = true;
   }
 
-  if (order.payment_method) {
+  if (isPaid && order.payment_method) {
     const payMethod = toAscii(order.payment_method).toUpperCase();
-    if (order.payment_status === 'paid') {
-      pushLine(`Payment: ${payMethod}`);
-    } else {
-      pushLine(lrLine(`Payment: ${payMethod}`, 'Status: UNPAID'));
-    }
-  } else {
-    pushLine('Payment: Pending');
+    pushLine(`Payment: ${payMethod}`);
+    hasPaymentSection = true;
   }
 
-  pushLine(divider('-'));
+  if (hasPaymentSection) {
+    pushLine(divider('-'));
+  }
   pushLines(centerWrapped(footer));
   pushLine('');
   for (const creditLine of RECEIPT_CREDIT_LINES) {
