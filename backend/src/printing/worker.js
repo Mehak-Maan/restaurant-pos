@@ -2,7 +2,7 @@ import { query } from '../db.js';
 import { getSettings } from '../utils/helpers.js';
 import { getOrderForPrint } from './loadOrder.js';
 import { printSlip } from './printers.js';
-import { buildReceipt } from './templates/receipt.js';
+import { buildReceiptFormatted } from './templates/receipt.js';
 import { buildKitchenTicket } from './templates/kitchenTicket.js';
 import { buildCancelSlip } from './templates/cancelSlip.js';
 
@@ -65,10 +65,13 @@ async function processJob(job) {
     }
 
     let lines;
+    let lineStyles = null;
     if (job.job_type === 'cancel') {
       lines = buildCancelSlip(order);
     } else if (job.printer === 'cashier') {
-      lines = buildReceipt(order, settings);
+      const formatted = buildReceiptFormatted(order, settings);
+      lines = formatted.lines;
+      lineStyles = formatted.styles;
     } else if (job.printer === 'kitchen') {
       lines = buildKitchenTicket(order);
     } else {
@@ -77,9 +80,12 @@ async function processJob(job) {
 
     if (job.is_reprint) {
       lines = ['*** REPRINT ***', ...lines];
+      if (lineStyles) {
+        lineStyles = [null, ...lineStyles];
+      }
     }
 
-    const result = await printSlip(job.printer, lines, settings, { jobId: job.id });
+    const result = await printSlip(job.printer, lines, settings, { jobId: job.id, lineStyles });
 
     await query(
       `UPDATE print_jobs

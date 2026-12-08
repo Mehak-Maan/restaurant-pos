@@ -89,6 +89,7 @@ export async function printSlip(printer, lines, settings = null, meta = {}) {
         drawerPulseOn: config.drawerPulseOn,
         drawerPulseOff: config.drawerPulseOff,
         cutMode: config.cutMode,
+        lineStyles: meta.lineStyles,
       });
       return printToWindowsSpooler(printerName, buffer);
     }
@@ -98,6 +99,7 @@ export async function printSlip(printer, lines, settings = null, meta = {}) {
       const buffer = buildEscPosBuffer(lines, {
         openDrawer: false,
         cutMode: config.cutMode,
+        lineStyles: meta.lineStyles,
       });
       return printToNetwork(ip, port, buffer);
     }
