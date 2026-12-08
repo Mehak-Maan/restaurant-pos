@@ -27,6 +27,7 @@ function shouldCountAsRefund(order, countCancelledPaidAsRefund) {
  *   (so cashRefunds can be subtracted without double-deducting cancelled orders).
  * - cashRefunds: paid/refunded cash orders cancelled during THIS shift (cross-shift safe).
  * - cardRefunds: paid/refunded card orders cancelled during THIS shift (tracked for card machine, NOT subtracted from drawer).
+ * - onlineRefunds: paid/refunded online orders cancelled during THIS shift (tracked separately, NOT subtracted from drawer).
  * - expectedCash: openingCash + cashSalesGross - cashRefunds.
  */
 export function calculateShiftZReport({
@@ -70,12 +71,15 @@ export function calculateShiftZReport({
         cashSalesNet += total;
       } else if (o.payment_method === 'card') {
         cardSales += total;
+      } else if (o.payment_method === 'online') {
+        onlineSales += total;
       }
     }
   }
 
   let cashRefunds = 0;
   let cardRefunds = 0;
+  let onlineRefunds = 0;
 
   for (const o of cancelledOrdersInShift) {
     if (!shouldCountAsRefund(o, countCancelledPaidAsRefund)) continue;
@@ -84,6 +88,8 @@ export function calculateShiftZReport({
       cashRefunds += total;
     } else if (o.payment_method === 'card') {
       cardRefunds += total;
+    } else if (o.payment_method === 'online') {
+      onlineRefunds += total;
     }
   }
 
@@ -91,6 +97,7 @@ export function calculateShiftZReport({
   const roundedCashSalesGross = roundMoney(cashSalesGross);
   const roundedCashRefunds = roundMoney(cashRefunds);
   const roundedCardRefunds = roundMoney(cardRefunds);
+  const roundedOnlineRefunds = roundMoney(onlineRefunds);
   const expectedCash = roundMoney(
     roundedOpeningCash + roundedCashSalesGross - roundedCashRefunds
   );
@@ -104,6 +111,7 @@ export function calculateShiftZReport({
     onlineSales: roundMoney(onlineSales),
     cashRefunds: roundedCashRefunds,
     cardRefunds: roundedCardRefunds,
+    onlineRefunds: roundedOnlineRefunds,
     refundsTotal: roundedCashRefunds,
     discountsTotal: roundMoney(discountsTotal),
     ordersCount,

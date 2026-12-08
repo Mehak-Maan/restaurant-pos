@@ -12,7 +12,7 @@ For installing on the restaurant PC, follow `docs/DEPLOYMENT.md`. For restoring 
    psql -U postgres -d restaurant_pos -f ../docs/seed_menu.sql
    ```
 3. `cp .env.example .env` and fill in `DATABASE_URL` and `JWT_SECRET` (long random text, at least 32 characters). Never commit `.env`.
-4. Install packages and apply all sorted SQL migrations (`001`–`012` from `docs/migrations/`, tracked in `schema_migrations`):
+4. Install packages and apply all sorted SQL migrations (`001`–`013` from `docs/migrations/`, tracked in `schema_migrations`):
    ```powershell
    npm install
    npm run migrate -- --status   # inspect applied vs pending migrations
@@ -33,6 +33,7 @@ For installing on the restaurant PC, follow `docs/DEPLOYMENT.md`. For restoring 
    - `010_shifts.sql`
    - `011_shift_id_on_orders.sql`
    - `012_orders_cancelled_at.sql`
+   - `013_payment_method_online.sql`
 5. Start the server: `npm run dev`
 6. Open http://localhost:4000/api/health. It should say `"db":"connected"`.
 
@@ -70,6 +71,18 @@ The printer name and kitchen printer IP can also be set in the Admin Panel (Sett
 - `src/printing/worker.js` prints pending jobs and retries failed ones automatically (up to 3 times). A failed job can also be retried from the cashier screen.
 - `src/printing/templates/`: slip layouts, owned by Zeenat. Slips are 42 characters wide (Bixolon SRP-350plusIII, 80mm).
 - `src/backup.js`: daily `pg_dump` backup.
+
+### API & Response Changes
+- **Orders (`GET /api/orders`, `GET /api/orders/:id`, `POST /api/orders`, `PATCH /api/orders/:id/status|payment`):**
+  - Order objects include `serial_no`, `cancellation_reason`, `cancelled_at`, and `cancelled_shift_id`.
+  - Cancelling an order via `PATCH /api/orders/:id/status` keeps `payment_status` as `'paid'` (if already paid) and includes `was_paid` (`true`/`false`) in the response.
+  - Accepted payment methods (`POST /api/orders`, `PATCH /api/orders/:id/payment`, `GET /api/orders?payment_method=...`, and `GET /api/reports/export?type=sales&payment_method=...`): `cash`, `card`, `online` (plus `'unpaid'` filter on `GET /api/orders`). `amount_received` is stored only for paid `cash` orders (`card`, `online`, and `unpaid` store `null`).
+- **Print jobs (`print_jobs` / `POST /api/print-jobs/:id/retry`):**
+  - Supports `status = 'cancelled'` (queued/failed `'order'` jobs become `'cancelled'` when an order is cancelled) and `job_type` (`'order'` | `'cancel'`). Retrying a `'cancelled'` job returns `400`.
+- **Shifts & Z-reports (`GET /api/shifts/preview`, `POST /api/shifts/open`, `POST /api/shifts/close`, `GET /api/shifts`):**
+  - Shared register shifts returning `cash_sales_gross` (`cashSalesGross`), `online_sales` (`onlineSales`), `cash_refunds` (`cashRefunds`), `card_refunds` (`cardRefunds`), `online_refunds` (`onlineRefunds`), `expected_cash` (`expectedCash`), and `variance`. Card and online refunds are tracked separately and never deducted from `expected_cash`.
+- **Reports (`GET /api/reports/monthly`, `GET /api/reports/purchase-items`):**
+  - `from` / `to` (`YYYY-MM-DD`, inclusive) filter day-accurately (max 366 days) and both accept `?month=YYYY-MM`; omitting params on `/reports/monthly` returns all months.
 
 ## Scripts
 | Command | Use |
