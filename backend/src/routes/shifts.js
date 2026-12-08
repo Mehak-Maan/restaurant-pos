@@ -67,7 +67,25 @@ router.get('/shifts/preview', requireAuth, requireRole('admin', 'cashier'), asyn
         return { openShift: null, summary: null };
       }
       const summary = await computeSummary(client, shift);
-      return { openShift: shift, summary };
+      return {
+        openShift: {
+          ...shift,
+          sales_total: summary.salesTotal,
+          cash_sales: summary.cashSalesGross,
+          cash_sales_gross: summary.cashSalesGross,
+          card_sales: summary.cardSales,
+          online_sales: summary.onlineSales,
+          refunds_total: summary.cashRefunds,
+          cash_refunds: summary.cashRefunds,
+          card_refunds: summary.cardRefunds,
+          online_refunds: summary.onlineRefunds,
+          discounts_total: summary.discountsTotal,
+          orders_count: summary.ordersCount,
+          cancelled_count: summary.cancelledCount,
+          expected_cash: summary.expectedCash,
+        },
+        summary,
+      };
     });
     res.json(result);
   } catch (err) {

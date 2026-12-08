@@ -7,7 +7,7 @@ import { toNumber } from '../utils/helpers.js';
  */
 export async function getOrderForPrint(orderId) {
   const { rows: orderRows } = await query(
-    `SELECT o.id, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, o.order_no, o.order_type,
+    `SELECT o.id, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, o.order_no, o.serial_no, o.order_type,
             o.table_no, o.customer_name, o.customer_phone, o.delivery_address, o.status,
             o.subtotal, o.discount, o.tax_percent, o.tax_amount, o.service_charge,
             o.delivery_charge, o.total, o.payment_method, o.payment_status, o.amount_received, o.notes,
@@ -78,6 +78,7 @@ export async function getOrderForPrint(orderId) {
     id: order.id,
     order_date: order.order_date,
     order_no: order.order_no,
+    serial_no: order.serial_no ?? null,
     order_type: order.order_type,
     table_no: order.table_no,
     customer_name: order.customer_name,
