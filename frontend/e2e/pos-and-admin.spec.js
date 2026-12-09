@@ -301,6 +301,43 @@ test.describe('Cashier POS flow (mock mode)', () => {
     await expect(detailDialog.getByRole('button', { name: 'Online' })).toBeVisible();
   });
 
+  test('selecting Delivery defaults payment to Online, and choosing Cash afterwards sticks', async ({
+    page,
+  }) => {
+    await signIn(page, CASHIER);
+    await expect(page).toHaveURL(/\/pos$/);
+
+    await addTikkaPizzaSmallToCart(page);
+    const cart = getCart(page);
+
+    await expect(cart.getByRole('button', { name: 'Cash' })).toHaveClass(/text-\[#EA580C\]/);
+    await expect(cart.getByLabel(/Amount Received/i)).toBeVisible();
+    await cart.getByRole('button', { name: 'Delivery' }).click();
+    await expect(cart.getByRole('button', { name: 'Online' })).toHaveClass(/text-\[#EA580C\]/);
+    await expect(cart.getByLabel(/Amount Received/i)).toHaveCount(0);
+
+    await cart.getByRole('button', { name: 'Cash' }).click();
+    await expect(cart.getByRole('button', { name: 'Cash' })).toHaveClass(/text-\[#EA580C\]/);
+    await expect(cart.getByLabel(/Amount Received/i)).toBeVisible();
+
+    await cart.getByRole('button', { name: 'Dine-in' }).click();
+    await expect(cart.getByRole('button', { name: 'Cash' })).toHaveClass(/text-\[#EA580C\]/);
+
+    await cart.getByRole('button', { name: 'Delivery' }).click();
+    await expect(cart.getByRole('button', { name: 'Online' })).toHaveClass(/text-\[#EA580C\]/);
+    await cart.getByLabel(/Customer Phone/i).fill('03009998877');
+    await cart.getByLabel(/Delivery Address/i).fill('Street 4, Model Town');
+
+    await cart.getByRole('button', { name: /Place Order/i }).click();
+    const reviewDialog = page.getByRole('dialog');
+    await expect(reviewDialog).toContainText(/online/i);
+    await reviewDialog.getByRole('button', { name: /Confirm & Place Order/i }).click();
+
+    const successDialog = page.getByRole('dialog');
+    await expect(successDialog).toContainText(/Order #.* placed/i);
+    await successDialog.getByRole('button', { name: /^OK$/i }).click();
+  });
+
   test('POS header and payment buttons fit cleanly at 1280px and 375px', async ({ page }) => {
     await signIn(page, ADMIN);
     await page.goto('/pos');

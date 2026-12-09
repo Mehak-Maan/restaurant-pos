@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import PosPage from '../pages/pos/PosPage.jsx';
 import OrderDetailModal from '../pages/pos/components/OrderDetailModal.jsx';
@@ -90,5 +90,37 @@ describe('PosPage Admin panel button & OrderDetailModal Online support', () => {
     });
     expect(screen.getByRole('button', { name: 'Online' })).toBeInTheDocument();
     expect(screen.queryByText('Cash Received')).not.toBeInTheDocument();
+  });
+
+  it('selecting Delivery defaults payment to Online, and choosing Cash afterwards sticks', async () => {
+    mocks.authUser = { id: 2, name: 'Rabia', username: 'rabia', role: 'cashier' };
+    render(
+      <MemoryRouter>
+        <PosPage user={mocks.authUser} onLogout={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Delivery' })).toBeInTheDocument();
+    });
+
+    const cashBtn = screen.getByRole('button', { name: 'Cash' });
+    const onlineBtn = screen.getByRole('button', { name: 'Online' });
+    expect(cashBtn.className).toContain('text-[#EA580C]');
+    expect(onlineBtn.className).not.toContain('text-[#EA580C]');
+    expect(screen.getByLabelText(/Amount Received/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delivery' }));
+    expect(onlineBtn.className).toContain('text-[#EA580C]');
+    expect(cashBtn.className).not.toContain('text-[#EA580C]');
+    expect(screen.queryByLabelText(/Amount Received/i)).not.toBeInTheDocument();
+
+    fireEvent.click(cashBtn);
+    expect(cashBtn.className).toContain('text-[#EA580C]');
+    expect(screen.getByLabelText(/Amount Received/i)).toBeInTheDocument();
+
+    // Switching back to Dine-in does not override cashier's manual Cash selection
+    fireEvent.click(screen.getByRole('button', { name: 'Dine-in' }));
+    expect(cashBtn.className).toContain('text-[#EA580C]');
   });
 });
