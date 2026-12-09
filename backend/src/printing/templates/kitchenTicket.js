@@ -26,9 +26,6 @@ export function buildKitchenTicket(order = {}) {
   lines.push(divider('='));
   lines.push(centerLine('*** KITCHEN ORDER TICKET ***'));
   lines.push(centerLine(`ORDER #${order.order_no ?? '-'}`));
-  if (order.serial_no !== undefined && order.serial_no !== null) {
-    lines.push(centerLine(`Serial #${order.serial_no}`));
-  }
   lines.push(divider('='));
 
   const typeLabel = formatOrderTypeLabel(order.order_type);

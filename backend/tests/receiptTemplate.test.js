@@ -183,3 +183,22 @@ test('kitchen ticket remains untouched and has no prices', () => {
     false
   );
 });
+
+test('omits Serial # line from both customer receipt and kitchen ticket even when serial_no is set', () => {
+  const withSerial = { ...baseOrder, serial_no: 42 };
+  const receipt = buildReceipt(withSerial, {});
+  assert.equal(
+    receipt.some((l) => /Serial\s*#/i.test(l)),
+    false
+  );
+  assert.ok(receipt.some((l) => l.startsWith('Order #12')));
+  assert.ok(receipt.every((l) => l.length <= SLIP_WIDTH));
+
+  const kitchen = buildKitchenTicket(withSerial);
+  assert.equal(
+    kitchen.some((l) => /Serial\s*#/i.test(l)),
+    false
+  );
+  assert.ok(kitchen.some((l) => l.trim() === 'ORDER #12'));
+  assert.ok(kitchen.every((l) => l.length <= SLIP_WIDTH));
+});
