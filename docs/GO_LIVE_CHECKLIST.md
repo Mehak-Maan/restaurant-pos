@@ -11,7 +11,8 @@ Complete every item below on the restaurant Windows PC before handover. See [DEP
 - [ ] **Real backend frontend build:** `frontend/dist/index.html` was built with `VITE_USE_MOCK` unset or `'false'` (never `'true'`), and `http://localhost:4000/api/health` returns `"ok": true, "db": "connected"`.
 
 ## 2. Admin Settings & Menu Setup
-- [ ] **Tax & service charge start at 0:** confirm in **Admin -> Settings** that `tax_percent = 0` and `service_charge_percent = 0` (client can enter tax or service charge later through Admin Settings).
+- [ ] **Go-live defaults:** Auto-print **OFF** (`auto_print = false`; receipt and kitchen ticket are printed manually with the buttons); Udhar **ON** (`allow_credit = true`); `tax_percent = 0` and `service_charge_percent = 0`; real prices set; `PRINT_WIDTH_DOTS=` left **blank** (set `512` only if the real print is narrow; `576` is only for 203 dpi `SRP-352plusIII`).
+- [ ] **Confirm printer model sticker (`SRP-350plusIII` vs `SRP-352plusIII`):** one Bixolon SRP-350plusIII (`KITCHEN_PRINTER` blank = fallback warning is normal), `OPEN_DRAWER=false`, backup sync to Google Drive, and reboot auto-start check.
 - [ ] **Cashier cart total must equal the printed receipt total:** place a `dine_in`, `takeaway`, and `delivery` order with tax/service/delivery set and compare (`service_charge` applies to `dine_in` only).
 - [ ] **Udhar is OFF by default:** `allow_credit` defaults to `false`; turn it ON in **Admin -> Settings** only if the client wants it.
 - [ ] **Discounts OFF by design:** confirm no discount input is visible on `/pos` (backend rejects any `discount > 0` with `400 "Discounts are not allowed"`).
