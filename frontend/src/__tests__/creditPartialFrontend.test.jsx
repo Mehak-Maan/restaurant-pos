@@ -149,6 +149,7 @@ describe('Udhar partial payment (paid_now), cancel refund notice, and ledger lab
       customer_name: 'Haji Akram',
       total: 1500,
       credit_paid_now: 1000,
+      credit_paid_now_method: 'cash',
       credit_balance_due: 500,
       customer_balance_after: 1300,
       printing: 'manual',
@@ -227,6 +228,7 @@ describe('Udhar partial payment (paid_now), cancel refund notice, and ledger lab
       delivery_charge: 0,
       total: 1500,
       credit_paid_now: 1000,
+      credit_paid_now_method: 'cash',
       credit_balance_due: 500,
       customer_balance_after: 1300,
       print_status: { receipt: 'printed', kitchen: 'printed' },
@@ -257,6 +259,7 @@ describe('Udhar partial payment (paid_now), cancel refund notice, and ledger lab
     );
 
     expect(await screen.findByText('Customer Udhar balance after this order')).toBeInTheDocument();
+    expect(screen.getByText('Paid now (Cash)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel Order' }));
     expect(screen.getByText(/Is order ka advance Rs 1,000 customer ko wapas dena hoga/i)).toBeInTheDocument();
 
@@ -264,19 +267,22 @@ describe('Udhar partial payment (paid_now), cancel refund notice, and ledger lab
     expect(await screen.findByText(/Advance Rs 1,000 wapas dena hai \(customer ko\)/i)).toBeInTheDocument();
   });
 
-  it('CustomersPage ledger labels advance payments as Paid at order #N', async () => {
+  it('CustomersPage ledger labels advance payments as Paid at order #N, hides Void with hint, and keeps Void for normal wapsi rows', async () => {
     mocks.getCustomers.mockResolvedValue([
-      { id: 7, name: 'Haji Akram', phone: '0300-1112233', credit_limit: null, balance: 500, is_active: true },
+      { id: 7, name: 'Haji Akram', phone: '0300-1112233', credit_limit: null, balance: 300, is_active: true },
     ]);
     mocks.getCustomer.mockResolvedValue({
       id: 7,
       name: 'Haji Akram',
       phone: '0300-1112233',
-      balance: 500,
+      balance: 300,
       credit_orders_total: 1500,
-      payments_total: 1000,
+      payments_total: 1200,
       credit_orders: [{ id: 901, order_no: 31, order_date: '2026-12-12', status: 'placed', total: 1500 }],
-      payments: [{ id: 12, order_id: 901, order_no: 31, amount: 1000, method: 'cash', voided_at: null }],
+      payments: [
+        { id: 12, order_id: 901, order_no: 31, amount: 1000, method: 'cash', voided_at: null },
+        { id: 13, order_id: null, order_no: null, amount: 200, method: 'cash', voided_at: null },
+      ],
     });
 
     render(
@@ -287,5 +293,48 @@ describe('Udhar partial payment (paid_now), cancel refund notice, and ledger lab
 
     fireEvent.click(await screen.findByRole('button', { name: /Ledger/i }));
     expect(await screen.findByText('Paid at order #31')).toBeInTheDocument();
+    expect(screen.getByText(/Order cancel karo — advance wapas ho jayega/i)).toBeInTheDocument();
+    // Only 1 Void button (for the standalone wapsi row id=13, not the advance row id=12)
+    expect(screen.getAllByRole('button', { name: 'Void' })).toHaveLength(1);
+  });
+
+  it('OrderDetailModal shows Paid now without brackets when credit_paid_now_method is null', async () => {
+    mocks.getOrder.mockResolvedValue({
+      id: 402,
+      order_no: 20,
+      order_type: 'takeaway',
+      status: 'placed',
+      payment_method: 'credit',
+      payment_status: 'unpaid',
+      customer_id: 7,
+      customer_name: 'Haji Akram',
+      subtotal: 1500,
+      discount: 0,
+      tax_percent: 0,
+      tax_amount: 0,
+      service_charge: 0,
+      delivery_charge: 0,
+      total: 1500,
+      credit_paid_now: 1000,
+      credit_paid_now_method: null,
+      credit_balance_due: 500,
+      customer_balance_after: 1300,
+      print_status: { receipt: 'printed', kitchen: 'printed' },
+      print_jobs: [],
+      items: [],
+      created_at: '2026-12-12T10:00:00Z',
+    });
+
+    render(
+      <OrderDetailModal
+        orderId={402}
+        onClose={vi.fn()}
+        onOrderUpdated={vi.fn()}
+        onReprint={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText('Paid now')).toBeInTheDocument();
+    expect(screen.queryByText(/Paid now \(/i)).not.toBeInTheDocument();
   });
 });

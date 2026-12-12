@@ -9,6 +9,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { getPrintButtonLabel, getPrintStatusMeta } from '../printStatusHelpers.js';
+import { formatPaymentMethod } from '../../../components/format.js';
 
 // The POS screen colours come from index.css (--pos-*). The fallbacks keep this
 // popup readable if it is ever rendered outside the /pos layout.
@@ -146,7 +147,11 @@ export default function SuccessModal({
               </div>
               {Number(orderSummary.credit_paid_now || 0) > 0 && (
                 <div className="flex justify-between text-[#16A34A] dark:text-emerald-400 font-bold">
-                  <span>Paid now</span>
+                  <span>
+                    {orderSummary.credit_paid_now_method
+                      ? `Paid now (${formatPaymentMethod(orderSummary.credit_paid_now_method)})`
+                      : 'Paid now'}
+                  </span>
                   <span>Rs {Number(orderSummary.credit_paid_now).toLocaleString('en-PK')}</span>
                 </div>
               )}

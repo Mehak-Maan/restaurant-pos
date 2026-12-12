@@ -166,13 +166,16 @@ function mapMockJobStatus(jobs, printer) {
 function cloneOrder(order) {
   const jobs = getJobsForOrder(order.id);
   const isCredit = order.payment_method === 'credit';
+  const activeAdvancePayments = isCredit
+    ? mockCustomerPayments.filter((p) => Number(p.order_id) === Number(order.id) && !p.voided_at)
+    : [];
   const paidNow = isCredit
-    ? Math.round(
-        mockCustomerPayments
-          .filter((p) => Number(p.order_id) === Number(order.id) && !p.voided_at)
-          .reduce((sum, p) => sum + Number(p.amount || 0), 0) * 100
-      ) / 100
+    ? Math.round(activeAdvancePayments.reduce((sum, p) => sum + Number(p.amount || 0), 0) * 100) / 100
     : 0;
+  const paidNowMethod =
+    isCredit && paidNow > 0 && activeAdvancePayments.length > 0
+      ? activeAdvancePayments[activeAdvancePayments.length - 1].method || null
+      : null;
   const orderTotal = Number(order.total || 0);
   const balCurrent =
     isCredit && order.customer_id
@@ -188,6 +191,7 @@ function cloneOrder(order) {
       kitchen: mapMockJobStatus(jobs, 'kitchen'),
     },
     credit_paid_now: paidNow,
+    credit_paid_now_method: paidNowMethod,
     credit_balance_due: isCredit ? Math.round((orderTotal - paidNow) * 100) / 100 : 0,
     customer_balance_after:
       isCredit && order.customer_balance_after !== undefined && order.customer_balance_after !== null
@@ -1475,6 +1479,13 @@ function mockVoidCustomerPayment(paymentId) {
   const p = mockCustomerPayments.find((row) => Number(row.id) === Number(paymentId));
   if (!p) return Promise.reject(new Error('Payment not found'));
   if (p.voided_at) return Promise.reject(new Error('Payment is already voided'));
+  if (p.order_id !== null && p.order_id !== undefined) {
+    const err = new Error(
+      `This payment was taken with order #${p.order_no || p.order_id}. Cancel the order to refund it.`
+    );
+    err.status = 400;
+    return Promise.reject(err);
+  }
   const openShift = mockShifts.find((s) => s.status === 'open');
   if (!openShift || openShift.id !== p.shift_id) {
     return Promise.reject(new Error('Payment belongs to a closed shift'));
