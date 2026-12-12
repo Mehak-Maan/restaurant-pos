@@ -68,6 +68,13 @@ async function addTikkaPizzaSmallToCart(page) {
   await dialog.getByRole('button', { name: /^S\b/ }).click();
 }
 
+async function closeSuccessModal(page) {
+  const successDialog = page.getByRole('dialog');
+  await expect(successDialog).toBeVisible();
+  await successDialog.getByRole('button', { name: /^(Done|Done \/ Next Order)$/i }).click();
+  await expect(successDialog).toHaveCount(0);
+}
+
 test.describe('Cashier POS flow (mock mode)', () => {
   test('cashier login opens /pos; wrong password shows an error', async ({ page }) => {
     await signIn(page, { username: CASHIER.username, password: 'wrong-password' });
@@ -148,7 +155,7 @@ test.describe('Cashier POS flow (mock mode)', () => {
     const successDialog = page.getByRole('dialog');
     await expect(successDialog).toContainText(/Order #.* placed/i);
     await expect(successDialog).toContainText(/Receipt and kitchen slip printed/i);
-    await successDialog.getByRole('button', { name: /^OK$/i }).click();
+    await closeSuccessModal(page);
   });
 
   test('placing an order shows the confirmation and the order appears in the orders list', async ({
@@ -166,7 +173,7 @@ test.describe('Cashier POS flow (mock mode)', () => {
 
     const successDialog = page.getByRole('dialog');
     await expect(successDialog).toContainText(/Order #.* placed/i);
-    await successDialog.getByRole('button', { name: /^OK$/i }).click();
+    await closeSuccessModal(page);
 
     await page.getByRole('button', { name: /Today's Orders/i }).click();
     await expect(page.getByText(/Table 77/i).first()).toBeVisible();
@@ -187,7 +194,7 @@ test.describe('Cashier POS flow (mock mode)', () => {
     const cashierSuccessDialog = page.getByRole('dialog');
     await expect(cashierSuccessDialog).toContainText(/Order #.* placed/i);
     await expect(page.getByRole('button', { name: /Undo/i })).toHaveCount(0);
-    await cashierSuccessDialog.getByRole('button', { name: /^OK$/i }).click();
+    await closeSuccessModal(page);
 
     await page.getByRole('button', { name: /Today's Orders/i }).click();
     await page.getByText(/Table 12/i).first().click();
@@ -211,7 +218,7 @@ test.describe('Cashier POS flow (mock mode)', () => {
     await expect(page.getByRole('button', { name: /Undo/i })).toBeVisible();
     const adminSuccessDialog = page.getByRole('dialog');
     await expect(adminSuccessDialog).toContainText(/Order #.* placed/i);
-    await adminSuccessDialog.getByRole('button', { name: /^OK$/i }).click();
+    await closeSuccessModal(page);
 
     await page.getByRole('button', { name: /Today's Orders/i }).click();
     await page.getByText(/Table 14/i).first().click();
@@ -289,7 +296,7 @@ test.describe('Cashier POS flow (mock mode)', () => {
 
     const successDialog = page.getByRole('dialog');
     await expect(successDialog).toContainText(/Order #.* placed/i);
-    await successDialog.getByRole('button', { name: /^OK$/i }).click();
+    await closeSuccessModal(page);
 
     await page.getByRole('button', { name: /Today's Orders/i }).click();
     const row = page.locator('[role="button"]').filter({ hasText: 'Table 21' }).first();
@@ -335,7 +342,47 @@ test.describe('Cashier POS flow (mock mode)', () => {
 
     const successDialog = page.getByRole('dialog');
     await expect(successDialog).toContainText(/Order #.* placed/i);
-    await successDialog.getByRole('button', { name: /^OK$/i }).click();
+    await closeSuccessModal(page);
+  });
+
+  test('manual print mode shows Print Receipt and Print Kitchen Ticket buttons and updates status', async ({
+    page,
+  }) => {
+    await signIn(page, ADMIN);
+    await expect(page).toHaveURL(/\/admin$/);
+
+    await page.getByRole('link', { name: 'Settings' }).first().click();
+    await expect(page).toHaveURL(/\/admin\/settings$/);
+
+    const autoPrintSwitch = page.getByRole('switch', {
+      name: /Auto-print slips when an order is placed/i,
+    });
+    await expect(autoPrintSwitch).toHaveAttribute('aria-checked', 'true');
+    await autoPrintSwitch.click();
+    await expect(autoPrintSwitch).toHaveAttribute('aria-checked', 'false');
+    await page.getByRole('button', { name: /Save Settings/i }).click();
+
+    await page.getByRole('link', { name: /Cashier POS/i }).click();
+    await expect(page).toHaveURL(/\/pos$/);
+
+    await addTikkaPizzaSmallToCart(page);
+    const cart = getCart(page);
+    await cart.getByLabel(/Table Number/i).fill('33');
+    await cart.getByRole('button', { name: /Place Order/i }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /Confirm & Place Order/i }).click();
+
+    const successDialog = page.getByRole('dialog');
+    await expect(successDialog).toContainText(/Order #.* placed/i);
+    await expect(successDialog.getByTestId('manual-receipt-status')).toHaveText('Not printed');
+    await expect(successDialog.getByTestId('manual-kitchen-status')).toHaveText('Not printed');
+    await expect(successDialog.getByRole('button', { name: /^Print Receipt$/i })).toBeVisible();
+    await expect(successDialog.getByRole('button', { name: /^Print Kitchen Ticket$/i })).toBeVisible();
+
+    await successDialog.getByRole('button', { name: /^Print Receipt$/i }).click();
+    await expect(successDialog.getByTestId('manual-receipt-status')).toHaveText('Printed');
+    await expect(successDialog.getByRole('button', { name: /^Reprint Receipt$/i })).toBeVisible();
+
+    await closeSuccessModal(page);
   });
 
   test('POS header and payment buttons fit cleanly at 1280px and 375px', async ({ page }) => {
