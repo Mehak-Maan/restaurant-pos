@@ -112,20 +112,26 @@ export default function OrderConfirmModal({
               )}
             </div>
 
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[var(--pos-surface)] text-[var(--pos-text)] border border-[var(--pos-border)] capitalize">
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[var(--pos-surface)] text-[var(--pos-text)] border border-[var(--pos-border)] ${
+                paymentMethod === 'later' ? '' : 'capitalize'
+              }`}
+            >
               {paymentMethod === 'cash' ? (
                 <Banknote className="w-3.5 h-3.5 text-[#16A34A]" />
               ) : paymentMethod === 'online' ? (
                 <Smartphone className="w-3.5 h-3.5 text-blue-600" />
-              ) : paymentMethod === 'credit' ? (
+              ) : paymentMethod === 'credit' || paymentMethod === 'later' ? (
                 <Clock className="w-3.5 h-3.5 text-amber-600" />
               ) : (
                 <CreditCard className="w-3.5 h-3.5 text-[#EA580C]" />
               )}
               <span>
-                {paymentMethod === 'credit'
-                  ? `UDHAR${customerName ? ` – ${customerName}` : ''}`
-                  : paymentMethod}
+                {paymentMethod === 'later'
+                  ? 'Baad mein (Unpaid)'
+                  : paymentMethod === 'credit'
+                    ? `UDHAR${customerName ? ` – ${customerName}` : ''}`
+                    : paymentMethod}
               </span>
             </span>
 

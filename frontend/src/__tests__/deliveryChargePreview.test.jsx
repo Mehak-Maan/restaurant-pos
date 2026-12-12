@@ -101,6 +101,7 @@ describe('POS cart preview with /settings/public for cashier', () => {
     expect(screen.queryByText('Delivery Charge')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Place Order · Rs 1,150/i })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Cash' }));
     const cashInput = screen.getByLabelText(/Amount Received/i);
     fireEvent.change(cashInput, { target: { value: '1500' } });
     expect(screen.getByText('Change to Return')).toBeInTheDocument();

@@ -33,6 +33,7 @@ const ORDER_TYPES = [
 ];
 
 const BASE_PAYMENT_METHODS = [
+  { value: 'later', label: 'Pay Later', Icon: Clock },
   { value: 'cash', label: 'Cash', Icon: Banknote },
   { value: 'card', label: 'Card', Icon: CreditCard },
   { value: 'online', label: 'Online', Icon: Smartphone },
@@ -541,8 +542,7 @@ export default function CartPanel({
               Payment Method
             </span>
             <div
-              className={`grid ${allowCredit ? 'grid-cols-2' : 'grid-cols-3'
-                } gap-1.5 bg-[var(--pos-surface)] p-1 rounded-xl border border-[var(--pos-border)]`}
+              className="grid grid-cols-2 gap-1.5 bg-[var(--pos-surface)] p-1 rounded-xl border border-[var(--pos-border)]"
             >
               {paymentMethods.map(({ value, label, Icon }) => {
                 const active = paymentMethod === value;
@@ -689,11 +689,10 @@ export default function CartPanel({
                                   key={value}
                                   type="button"
                                   onClick={() => onPaidNowMethodChange?.(value)}
-                                  className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center gap-1 border cursor-pointer ${
-                                    paidNowMethod === value
-                                      ? 'bg-[#0F172A] dark:bg-[#EA580C] text-white border-transparent'
-                                      : 'bg-[var(--pos-card)] border-[var(--pos-border)] text-[var(--pos-text)]'
-                                  }`}
+                                  className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center gap-1 border cursor-pointer ${paidNowMethod === value
+                                    ? 'bg-[#0F172A] dark:bg-[#EA580C] text-white border-transparent'
+                                    : 'bg-[var(--pos-card)] border-[var(--pos-border)] text-[var(--pos-text)]'
+                                    }`}
                                 >
                                   <Icon className="w-3.5 h-3.5" />
                                   <span>{label}</span>
