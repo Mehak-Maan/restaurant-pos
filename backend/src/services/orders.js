@@ -52,9 +52,12 @@ export async function loadFullOrders(client, orderIds) {
   ];
 
   const paidNowByOrder = new Map();
+  const paidNowMethodByOrder = new Map();
   if (creditOrderIds.length > 0) {
     const paidNowRes = await client.query(
-      `SELECT order_id, COALESCE(SUM(amount), 0) AS paid_now
+      `SELECT order_id,
+              COALESCE(SUM(amount), 0) AS paid_now,
+              (ARRAY_AGG(method ORDER BY id DESC))[1] AS paid_now_method
        FROM customer_payments
        WHERE order_id = ANY($1::int[]) AND voided_at IS NULL
        GROUP BY order_id`,
@@ -62,6 +65,7 @@ export async function loadFullOrders(client, orderIds) {
     );
     for (const r of paidNowRes.rows) {
       paidNowByOrder.set(r.order_id, roundMoney(toNumber(r.paid_now) || 0));
+      paidNowMethodByOrder.set(r.order_id, r.paid_now_method || null);
     }
   }
 
@@ -139,6 +143,7 @@ export async function loadFullOrders(client, orderIds) {
     const isCredit = order.payment_method === 'credit';
     const orderTotal = toNumber(order.total);
     const creditPaidNow = isCredit ? (paidNowByOrder.get(order.id) ?? 0) : 0;
+    const creditPaidNowMethod = isCredit ? (paidNowMethodByOrder.get(order.id) ?? null) : null;
     const creditBalanceDue = isCredit ? roundMoney(orderTotal - creditPaidNow) : 0;
     const customerBalanceAfter =
       isCredit && order.customer_balance_after !== null && order.customer_balance_after !== undefined
@@ -170,6 +175,7 @@ export async function loadFullOrders(client, orderIds) {
       payment_status: order.payment_status,
       amount_received: order.amount_received === null ? null : toNumber(order.amount_received),
       credit_paid_now: creditPaidNow,
+      credit_paid_now_method: creditPaidNowMethod,
       credit_balance_due: creditBalanceDue,
       customer_balance_after: customerBalanceAfter,
       customer_balance_current: customerBalanceCurrent,

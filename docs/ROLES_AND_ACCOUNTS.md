@@ -17,7 +17,7 @@ Verified against `backend/src/routes/*.js`, `backend/src/middleware/auth.js`, an
 | Record customer credit recovery payment (`cash`/`card`/`online`) | Yes (`201`) | Yes (`201`) | `POST /api/customers/:id/payments` |
 | Create a customer (`name` + `phone`; `credit_limit` is admin-only) | Yes (`201`, no limit) | Yes (`201`) | `POST /api/customers` |
 | Edit / deactivate customers & change `credit_limit` | **No (`403`)** | Yes (`200`) | `PATCH /api/customers/:id` |
-| Void customer payment (current open shift only) | **No (`403`)** | Yes (`200`) | `POST /api/customers/payments/:paymentId/void` |
+| Void standalone customer recovery payment (current open shift only; order-linked advances rejected `400`) | **No (`403`)** | Yes (`200`) | `POST /api/customers/payments/:paymentId/void` |
 | Manual print (`receipt`/`kitchen`), reprint slips & retry failed print jobs | Yes | Yes | `POST /api/orders/:id/print`, `POST /api/orders/:id/reprint`, `POST /api/print-jobs/:id/retry` |
 | Open, preview, close, and list register shifts | Yes | Yes | `GET/POST /api/shifts*` |
 | Change own password | Yes | Yes | `POST /api/auth/change-password` |

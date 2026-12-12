@@ -448,7 +448,7 @@ export function createCustomersRouter({
 
         const result = await withTransactionFn(async (client) => {
           const { rows: payRows } = await client.query(
-            `SELECT id, customer_id, amount, method, note, shift_id, created_by, created_at, voided_at, voided_by
+            `SELECT id, customer_id, order_id, amount, method, note, shift_id, created_by, created_at, voided_at, voided_by
              FROM customer_payments
              WHERE id = $1 FOR UPDATE`,
             [paymentId]
@@ -460,6 +460,18 @@ export function createCustomersRouter({
 
           if (existing.voided_at !== null) {
             throw new HttpError(400, 'Payment is already voided');
+          }
+
+          if (existing.order_id !== null && existing.order_id !== undefined) {
+            const { rows: ordRows } = await client.query(
+              'SELECT order_no FROM orders WHERE id = $1',
+              [existing.order_id]
+            );
+            const orderNo = ordRows[0]?.order_no ?? existing.order_id;
+            throw new HttpError(
+              400,
+              `This payment was taken with order #${orderNo}. Cancel the order to refund it.`
+            );
           }
 
           const { rows: openRows } = await client.query(
