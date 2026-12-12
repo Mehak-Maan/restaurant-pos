@@ -79,15 +79,18 @@ export async function getOrderForPrint(orderId) {
   const isCredit = order.payment_method === 'credit';
   const orderTotal = toNumber(order.total);
   let creditPaidNow = 0;
+  let creditPaidNowMethod = null;
   let customerBalanceCurrent = null;
   if (isCredit) {
     const { rows: paidRows } = await query(
-      `SELECT COALESCE(SUM(amount), 0) AS paid_now
+      `SELECT COALESCE(SUM(amount), 0) AS paid_now,
+              (ARRAY_AGG(method ORDER BY id DESC))[1] AS paid_now_method
        FROM customer_payments
        WHERE order_id = $1 AND voided_at IS NULL`,
       [order.id]
     );
     creditPaidNow = roundMoney(toNumber(paidRows[0]?.paid_now) || 0);
+    creditPaidNowMethod = paidRows[0]?.paid_now_method ?? null;
 
     if (order.customer_id) {
       const { rows: balRows } = await query(
@@ -123,6 +126,7 @@ export async function getOrderForPrint(orderId) {
     payment_status: order.payment_status,
     amount_received: order.amount_received === null ? null : toNumber(order.amount_received),
     credit_paid_now: creditPaidNow,
+    credit_paid_now_method: creditPaidNowMethod,
     credit_balance_due: isCredit ? roundMoney(orderTotal - creditPaidNow) : 0,
     customer_balance_after:
       isCredit && order.customer_balance_after !== null && order.customer_balance_after !== undefined
