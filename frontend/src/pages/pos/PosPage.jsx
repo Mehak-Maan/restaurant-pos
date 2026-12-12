@@ -105,6 +105,7 @@ export default function PosPage({ user, onLogout }) {
   const [closeShiftBusy, setCloseShiftBusy] = useState(false);
   const [closeShiftResult, setCloseShiftResult] = useState(null);
   const [closeShiftPreview, setCloseShiftPreview] = useState(null);
+  const [closeShiftError, setCloseShiftError] = useState(null);
 
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -253,6 +254,7 @@ export default function PosPage({ user, onLogout }) {
   }, [openShiftCash, openShiftNotes, showToast]);
 
   const handleCloseShift = useCallback(async () => {
+    setCloseShiftError(null);
     setCloseShiftBusy(true);
     try {
       const closing = closeShiftClosingCash === '' ? 0 : Number(closeShiftClosingCash);
@@ -260,10 +262,16 @@ export default function PosPage({ user, onLogout }) {
         closing_cash: closing,
         notes: closeShiftNotes || undefined,
       });
+      setCloseShiftError(null);
       setCloseShiftResult(data);
       showToast('success', `Shift closed. Variance: ${data?.summary?.variance ?? 0}`);
     } catch (err) {
-      showToast('error', err?.message || 'Could not close shift');
+      const msg = err?.message || 'Could not close shift';
+      setCloseShiftError({
+        message: msg,
+        unpaid_orders: Array.isArray(err?.unpaid_orders) ? err.unpaid_orders : [],
+      });
+      showToast('error', msg);
     } finally {
       setCloseShiftBusy(false);
     }
@@ -1485,6 +1493,7 @@ export default function PosPage({ user, onLogout }) {
             onClick={() => {
               setCloseShiftResult(null);
               setCloseShiftPreview(null);
+              setCloseShiftError(null);
               setCloseShiftModalOpen(true);
               api.getShiftPreview().then(setCloseShiftPreview).catch(() => { });
             }}
@@ -1946,10 +1955,58 @@ export default function PosPage({ user, onLogout }) {
                 )}
               </div>
             )}
+            {!closeShiftResult &&
+              Number(
+                closeShiftPreview?.unpaid_orders_count ??
+                  closeShiftPreview?.summary?.unpaid_orders_count ??
+                  0
+              ) > 0 && (
+                <div
+                  role="status"
+                  data-testid="close-shift-unpaid-warning"
+                  className="mt-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                >
+                  {Number(
+                    closeShiftPreview?.unpaid_orders_count ??
+                      closeShiftPreview?.summary?.unpaid_orders_count ??
+                      0
+                  )}{' '}
+                  unpaid order(s) hain. Close karne se pehle Mark Paid ya Cancel karo.
+                </div>
+              )}
+            {closeShiftError && (
+              <div
+                role="alert"
+                data-testid="close-shift-error"
+                className="mt-3 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3 py-2.5 text-xs text-red-800 dark:text-red-200 space-y-1"
+              >
+                <p className="font-bold">{closeShiftError.message}</p>
+                {Array.isArray(closeShiftError.unpaid_orders) &&
+                  closeShiftError.unpaid_orders.length > 0 && (
+                    <>
+                      <p className="font-semibold">
+                        Order{' '}
+                        {closeShiftError.unpaid_orders
+                          .slice(0, 10)
+                          .map((n) => `#${n}`)
+                          .join(', ')}
+                        {closeShiftError.unpaid_orders.length > 10 ? ' ...aur bhi' : ''}
+                      </p>
+                      <p>
+                        Today&apos;s Orders mein jaa kar Mark Paid ya Cancel karo, phir dobara Close
+                        Shift karo.
+                      </p>
+                    </>
+                  )}
+              </div>
+            )}
             <div className="mt-4 flex gap-2 justify-end">
               <button
                 type="button"
-                onClick={() => setCloseShiftModalOpen(false)}
+                onClick={() => {
+                  setCloseShiftError(null);
+                  setCloseShiftModalOpen(false);
+                }}
                 className="px-4 py-2 rounded-lg border text-sm"
                 disabled={closeShiftBusy}
               >
