@@ -204,7 +204,7 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
   if (isCredit) {
     const paidNow = Number(order.credit_paid_now || 0);
     if (paidNow > 0) {
-      const paidNowMethod = toAscii(order.paid_now_method || '').trim().toUpperCase();
+      const paidNowMethod = toAscii(order.credit_paid_now_method || '').trim().toUpperCase();
       const paidNowLabel = paidNowMethod ? `Paid now (${paidNowMethod})` : 'Paid now';
       pushLine(lrLine(paidNowLabel, formatMoney(paidNow)));
     }

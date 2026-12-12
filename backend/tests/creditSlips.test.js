@@ -38,32 +38,43 @@ test('credit receipt prints bold UDHAR / CREDIT and truncated ASCII Customer lin
   }
 });
 
-test('credit receipt with advance prints Paid now, bold BALANCE DUE, UDHAR / CREDIT, Customer, and Total Udhar Balance', () => {
-  const { lines, styles } = buildReceiptFormatted({
-    ...baseOrder,
-    total: 1500,
-    payment_method: 'credit',
-    payment_status: 'unpaid',
-    customer_name: 'Haji Akram',
-    credit_paid_now: 1000,
-    credit_balance_due: 500,
-    customer_balance_after: 1300,
-  });
+test('credit receipt with advance prints Paid now (METHOD) for cash/card/online and Paid now without brackets when null', () => {
+  for (const [method, expectedLabel] of [
+    ['cash', 'Paid now (CASH)'],
+    ['card', 'Paid now (CARD)'],
+    ['online', 'Paid now (ONLINE)'],
+    [null, 'Paid now'],
+  ]) {
+    const { lines, styles } = buildReceiptFormatted({
+      ...baseOrder,
+      total: 1500,
+      payment_method: 'credit',
+      payment_status: 'unpaid',
+      customer_name: 'Haji Akram',
+      credit_paid_now: 1000,
+      credit_paid_now_method: method,
+      credit_balance_due: 500,
+      customer_balance_after: 1300,
+    });
 
-  const paidNowIdx = lines.findIndex((l) => l.startsWith('Paid now') && l.includes('Rs 1,000'));
-  const balDueIdx = lines.findIndex((l) => l.startsWith('BALANCE DUE') && l.includes('Rs 500'));
-  const udharIdx = lines.indexOf('UDHAR / CREDIT');
-  const custIdx = lines.indexOf('Customer: Haji Akram');
-  const totalBalIdx = lines.findIndex((l) => l.startsWith('Total Udhar Balance') && l.includes('Rs 1,300'));
+    const paidNowIdx = lines.findIndex((l) => l.startsWith(expectedLabel) && l.includes('Rs 1,000'));
+    assert.ok(paidNowIdx !== -1, `Expected ${expectedLabel} on receipt`);
+    if (method === null) {
+      assert.equal(lines[paidNowIdx].includes('('), false);
+    }
+    const balDueIdx = lines.findIndex((l) => l.startsWith('BALANCE DUE') && l.includes('Rs 500'));
+    const udharIdx = lines.indexOf('UDHAR / CREDIT');
+    const custIdx = lines.indexOf('Customer: Haji Akram');
+    const totalBalIdx = lines.findIndex((l) => l.startsWith('Total Udhar Balance') && l.includes('Rs 1,300'));
 
-  assert.ok(paidNowIdx !== -1);
-  assert.ok(balDueIdx > paidNowIdx);
-  assert.equal(styles[balDueIdx]?.bold, true);
-  assert.ok(udharIdx > balDueIdx);
-  assert.ok(custIdx > udharIdx);
-  assert.ok(totalBalIdx > custIdx);
-  for (const line of lines) {
-    assert.equal(line.length <= 42, true);
+    assert.ok(balDueIdx > paidNowIdx);
+    assert.equal(styles[balDueIdx]?.bold, true);
+    assert.ok(udharIdx > balDueIdx);
+    assert.ok(custIdx > udharIdx);
+    assert.ok(totalBalIdx > custIdx);
+    for (const line of lines) {
+      assert.equal(line.length <= 42, true);
+    }
   }
 });
 
