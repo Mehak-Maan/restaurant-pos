@@ -195,6 +195,22 @@ test('credit dine-in and takeaway receipts print customer name only once (not on
   assert.equal(creditTakeaway.lines.includes('Customer: Haji Akram'), true);
   for (const line of creditTakeaway.lines) assert.equal(line.length <= 42, true);
 
+  const creditDelivery = buildReceiptFormatted({
+    ...baseOrder,
+    order_type: 'delivery',
+    payment_method: 'credit',
+    payment_status: 'unpaid',
+    customer_name: 'Haji Akram',
+    customer_phone: '03001234567',
+    delivery_address: 'House 12, Gulberg',
+  });
+  const creditDeliveryTypeLine = creditDelivery.lines.find((l) => l.startsWith('Type: DELIVERY'));
+  assert.ok(creditDeliveryTypeLine);
+  assert.equal(creditDeliveryTypeLine.includes('Haji Akram'), false);
+  assert.equal(creditDelivery.lines.filter((l) => l.includes('Haji Akram')).length, 1);
+  assert.equal(creditDelivery.lines.includes('Customer: Haji Akram'), true);
+  for (const line of creditDelivery.lines) assert.equal(line.length <= 42, true);
+
   const nonCreditDelivery = buildReceiptFormatted({
     ...baseOrder,
     order_type: 'delivery',
