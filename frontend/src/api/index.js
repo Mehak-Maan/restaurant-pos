@@ -749,8 +749,12 @@ function computeMockShiftSummary(shift) {
 
 function mockGetShiftPreview() {
   const openShift = mockShifts.find((s) => s.status === 'open') || null;
-  if (!openShift) return wait({ openShift: null, summary: null });
-  return wait({ openShift: { ...openShift }, summary: computeMockShiftSummary(openShift) });
+  if (!openShift) return wait({ openShift: null, summary: null, unpaid_orders_count: 0 });
+  return wait({
+    openShift: { ...openShift },
+    summary: computeMockShiftSummary(openShift),
+    unpaid_orders_count: 0,
+  });
 }
 
 function mockOpenShift(payload = {}) {
@@ -1720,8 +1724,12 @@ async function request(method, path, body) {
   }
 
   if (!res.ok) {
-    const err = new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    const data = await res.json().catch(() => ({}));
+    const err = new Error(data.error || res.statusText);
     err.status = res.status;
+    if (Array.isArray(data.unpaid_orders)) {
+      err.unpaid_orders = data.unpaid_orders;
+    }
     throw err;
   }
   return res.json();
