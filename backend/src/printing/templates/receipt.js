@@ -105,10 +105,11 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
   }
 
   const typeLabel = formatOrderTypeLabel(order.order_type);
+  const isCredit = String(order.payment_method || '').trim().toLowerCase() === 'credit';
   const tableOrGuest =
     order.order_type === 'dine_in' && order.table_no
       ? `Table: ${toAscii(order.table_no)}`
-      : order.customer_name
+      : !isCredit && order.customer_name
         ? toAscii(order.customer_name)
         : '';
   pushLine(lrLine(`Type: ${typeLabel}`, tableOrGuest));
@@ -200,7 +201,6 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
     hasPaymentSection = true;
   }
 
-  const isCredit = String(order.payment_method || '').trim().toLowerCase() === 'credit';
   if (isCredit) {
     const paidNow = Number(order.credit_paid_now || 0);
     if (paidNow > 0) {
