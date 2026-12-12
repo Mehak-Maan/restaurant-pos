@@ -709,7 +709,7 @@ router.patch('/orders/:id/status', requireAuthMw, requireRoleMw('admin', 'cashie
 
     const result = await withTransactionFn(async (client) => {
       const { rows } = await client.query(
-        'SELECT id, status, payment_status FROM orders WHERE id = $1 FOR UPDATE',
+        'SELECT id, status, payment_method, payment_status FROM orders WHERE id = $1 FOR UPDATE',
         [id]
       );
       if (rows.length === 0) {
