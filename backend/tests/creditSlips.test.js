@@ -149,3 +149,63 @@ test('Z-report slip omits credit lines when all credit values are 0, and include
     assert.equal(line.length <= 42, true);
   }
 });
+
+test('credit dine-in and takeaway receipts print customer name only once (not on Type line); non-credit delivery unchanged', () => {
+  const dineInWithTable = buildReceiptFormatted({
+    ...baseOrder,
+    order_type: 'dine_in',
+    table_no: '7',
+    payment_method: 'credit',
+    payment_status: 'unpaid',
+    customer_name: 'Haji Akram',
+  });
+  const dineInTypeLine = dineInWithTable.lines.find((l) => l.startsWith('Type: DINE-IN'));
+  assert.ok(dineInTypeLine);
+  assert.equal(dineInTypeLine.includes('Table: 7'), true);
+  assert.equal(dineInTypeLine.includes('Haji Akram'), false);
+  assert.equal(dineInWithTable.lines.filter((l) => l.includes('Haji Akram')).length, 1);
+  assert.equal(dineInWithTable.lines.includes('Customer: Haji Akram'), true);
+  for (const line of dineInWithTable.lines) assert.equal(line.length <= 42, true);
+
+  const dineInNoTable = buildReceiptFormatted({
+    ...baseOrder,
+    order_type: 'dine_in',
+    table_no: null,
+    payment_method: 'credit',
+    payment_status: 'unpaid',
+    customer_name: 'Haji Akram',
+  });
+  const dineInNoTableType = dineInNoTable.lines.find((l) => l.startsWith('Type: DINE-IN'));
+  assert.ok(dineInNoTableType);
+  assert.equal(dineInNoTableType.includes('Haji Akram'), false);
+  assert.equal(dineInNoTable.lines.filter((l) => l.includes('Haji Akram')).length, 1);
+  for (const line of dineInNoTable.lines) assert.equal(line.length <= 42, true);
+
+  const creditTakeaway = buildReceiptFormatted({
+    ...baseOrder,
+    order_type: 'takeaway',
+    payment_method: 'credit',
+    payment_status: 'unpaid',
+    customer_name: 'Haji Akram',
+  });
+  const takeawayTypeLine = creditTakeaway.lines.find((l) => l.startsWith('Type: TAKEAWAY'));
+  assert.ok(takeawayTypeLine);
+  assert.equal(takeawayTypeLine.includes('Haji Akram'), false);
+  assert.equal(creditTakeaway.lines.filter((l) => l.includes('Haji Akram')).length, 1);
+  assert.equal(creditTakeaway.lines.includes('Customer: Haji Akram'), true);
+  for (const line of creditTakeaway.lines) assert.equal(line.length <= 42, true);
+
+  const nonCreditDelivery = buildReceiptFormatted({
+    ...baseOrder,
+    order_type: 'delivery',
+    payment_method: 'online',
+    payment_status: 'paid',
+    customer_name: 'Ayesha Khan',
+    customer_phone: '03001234567',
+    delivery_address: 'House 12, Gulberg',
+  });
+  const deliveryTypeLine = nonCreditDelivery.lines.find((l) => l.startsWith('Type: DELIVERY'));
+  assert.ok(deliveryTypeLine);
+  assert.equal(deliveryTypeLine.includes('Ayesha Khan'), true);
+  for (const line of nonCreditDelivery.lines) assert.equal(line.length <= 42, true);
+});
