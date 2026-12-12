@@ -14,6 +14,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { api, getLocalDateString } from '../../../api';
+import { formatPaymentMethod } from '../../../components/format.js';
 import {
   getOrderPrintStatus,
   getPrintButtonLabel,
@@ -540,7 +541,11 @@ export default function OrdersScreen({
                             {order.payment_method === 'credit'
                               ? `UDHAR${order.customer_name ? ` – ${order.customer_name}` : ''}${
                                   Number(order.credit_paid_now || 0) > 0
-                                    ? ` (Paid now: ${formatPrice(order.credit_paid_now)} · Due: ${formatPrice(
+                                    ? ` (${
+                                        order.credit_paid_now_method
+                                          ? `Paid now (${formatPaymentMethod(order.credit_paid_now_method)})`
+                                          : 'Paid now'
+                                      }: ${formatPrice(order.credit_paid_now)} · Due: ${formatPrice(
                                         order.credit_balance_due ??
                                           Number(order.total || 0) - Number(order.credit_paid_now || 0)
                                       )})`

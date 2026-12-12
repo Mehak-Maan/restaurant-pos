@@ -444,6 +444,11 @@ export default function CustomersPage() {
                               Paid at order #{p.order_no}
                             </span>
                           )}
+                          {p.order_id != null && !p.voided_at && (
+                            <span className="ml-2 text-[11px] text-[var(--pos-muted)]">
+                              Order cancel karo — advance wapas ho jayega
+                            </span>
+                          )}
                           {p.note && <span className="text-[var(--pos-muted)] ml-2">{p.note}</span>}
                           {p.voided_at && <span className="ml-2 text-[#DC2626] font-semibold">(Voided)</span>}
                         </div>
@@ -451,7 +456,7 @@ export default function CustomersPage() {
                           <span className={`font-bold ${p.voided_at ? 'line-through text-[var(--pos-muted)]' : 'text-[#16A34A]'}`}>
                             {formatRs(p.amount)}
                           </span>
-                          {!p.voided_at && (
+                          {!p.voided_at && p.order_id == null && (
                             confirmVoidId === p.id ? (
                               <div className="flex items-center gap-1">
                                 <Button

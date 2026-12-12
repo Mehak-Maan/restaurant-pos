@@ -318,6 +318,11 @@ export default function CashierCustomersModal({ open, onClose, onShowToast }) {
                               Paid at order #{p.order_no}
                             </span>
                           )}
+                          {p.order_id != null && !p.voided_at && (
+                            <span className="ml-2 text-[11px] text-[var(--pos-muted)]">
+                              Order cancel karo — advance wapas ho jayega
+                            </span>
+                          )}
                           {p.note && <span className="text-[var(--pos-muted)] ml-2">{p.note}</span>}
                           {p.voided_at && <span className="ml-2 text-[#DC2626] font-semibold">(Voided)</span>}
                         </div>

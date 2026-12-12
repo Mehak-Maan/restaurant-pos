@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../../api';
+import { formatPaymentMethod } from '../../../components/format.js';
 import {
   getOrderPrintStatus,
   getPrintButtonLabel,
@@ -486,7 +487,11 @@ export default function OrderDetailModal({
                           </div>
                           {Number(order.credit_paid_now || 0) > 0 && (
                             <div className="flex justify-between text-[#16A34A] dark:text-emerald-400 font-bold">
-                              <span>Paid now</span>
+                              <span>
+                                {order.credit_paid_now_method
+                                  ? `Paid now (${formatPaymentMethod(order.credit_paid_now_method)})`
+                                  : 'Paid now'}
+                              </span>
                               <span>{formatPrice(order.credit_paid_now)}</span>
                             </div>
                           )}
