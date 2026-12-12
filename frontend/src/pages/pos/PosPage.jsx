@@ -28,6 +28,7 @@ import CartPanel from './components/CartPanel.jsx';
 import { loadHeldOrders, saveHeldOrders } from './heldOrdersStorage.js';
 import {
   clearActiveCart,
+  getDefaultPaymentMethodForOrderType,
   loadActiveCart,
   reconcileActiveCartWithMenu,
   saveActiveCart,
@@ -125,7 +126,7 @@ export default function PosPage({ user, onLogout }) {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [paymentMethod, setPaymentMethod] = useState('later');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
   const [paidNow, setPaidNow] = useState('');
   const [paidNowMethod, setPaidNowMethod] = useState('');
@@ -203,12 +204,12 @@ export default function PosPage({ user, onLogout }) {
 
   useEffect(() => {
     if (!billingRates.allow_credit && paymentMethod === 'credit') {
-      setPaymentMethod('cash');
+      setPaymentMethod(getDefaultPaymentMethodForOrderType(orderType));
       setSelectedCustomerId(null);
       setPaidNow('');
       setPaidNowMethod('');
     }
-  }, [billingRates.allow_credit, paymentMethod]);
+  }, [billingRates.allow_credit, orderType, paymentMethod]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 15000);
@@ -499,12 +500,13 @@ export default function PosPage({ user, onLogout }) {
     setCustomerPhone('');
     setCustomerName('');
     setDeliveryAddress('');
+    setPaymentMethod(getDefaultPaymentMethodForOrderType(orderType));
     setSelectedCustomerId(null);
     setPaidNow('');
     setPaidNowMethod('');
     setCashReceived('');
     setValidationError('');
-  }, [user]);
+  }, [orderType, user]);
 
   const handleClearCart = useCallback(() => {
     clearActiveCart(user);
@@ -516,8 +518,8 @@ export default function PosPage({ user, onLogout }) {
   }, [user]);
 
   const handleOrderTypeChange = useCallback((nextType) => {
-    if (nextType === 'delivery' && orderType !== 'delivery') {
-      setPaymentMethod('online');
+    if (nextType !== orderType) {
+      setPaymentMethod(getDefaultPaymentMethodForOrderType(nextType));
     }
     setOrderType(nextType);
     setValidationError('');
@@ -953,7 +955,7 @@ export default function PosPage({ user, onLogout }) {
         }
         : {}),
       discount: 0,
-      payment_method: paymentMethod,
+      ...(paymentMethod !== 'later' ? { payment_method: paymentMethod } : {}),
       ...(paymentMethod === 'credit' && selectedCustomerId
         ? { customer_id: selectedCustomerId }
         : {}),

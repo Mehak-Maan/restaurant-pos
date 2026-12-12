@@ -284,6 +284,7 @@ test.describe('Cashier POS flow (mock mode)', () => {
     await cart.getByLabel(/Table Number/i).fill('21');
 
     // Amount Received shows for Cash and hides for Online
+    await cart.getByRole('button', { name: 'Cash' }).click();
     await expect(cart.getByLabel(/Amount Received/i)).toBeVisible();
     await cart.getByRole('button', { name: 'Online' }).click();
     await expect(cart.getByLabel(/Amount Received/i)).toHaveCount(0);
@@ -317,8 +318,8 @@ test.describe('Cashier POS flow (mock mode)', () => {
     await addTikkaPizzaSmallToCart(page);
     const cart = getCart(page);
 
-    await expect(cart.getByRole('button', { name: 'Cash' })).toHaveClass(/text-\[#EA580C\]/);
-    await expect(cart.getByLabel(/Amount Received/i)).toBeVisible();
+    await expect(cart.getByRole('button', { name: 'Pay Later' })).toHaveClass(/text-\[#EA580C\]/);
+    await expect(cart.getByLabel(/Amount Received/i)).toHaveCount(0);
     await cart.getByRole('button', { name: 'Delivery' }).click();
     await expect(cart.getByRole('button', { name: 'Online' })).toHaveClass(/text-\[#EA580C\]/);
     await expect(cart.getByLabel(/Amount Received/i)).toHaveCount(0);
@@ -328,7 +329,7 @@ test.describe('Cashier POS flow (mock mode)', () => {
     await expect(cart.getByLabel(/Amount Received/i)).toBeVisible();
 
     await cart.getByRole('button', { name: 'Dine-in' }).click();
-    await expect(cart.getByRole('button', { name: 'Cash' })).toHaveClass(/text-\[#EA580C\]/);
+    await expect(cart.getByRole('button', { name: 'Pay Later' })).toHaveClass(/text-\[#EA580C\]/);
 
     await cart.getByRole('button', { name: 'Delivery' }).click();
     await expect(cart.getByRole('button', { name: 'Online' })).toHaveClass(/text-\[#EA580C\]/);

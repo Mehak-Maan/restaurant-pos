@@ -104,10 +104,16 @@ describe('PosPage Admin panel button & OrderDetailModal Online support', () => {
       expect(screen.getByRole('button', { name: 'Delivery' })).toBeInTheDocument();
     });
 
+    const payLaterBtn = screen.getByRole('button', { name: 'Pay Later' });
     const cashBtn = screen.getByRole('button', { name: 'Cash' });
     const onlineBtn = screen.getByRole('button', { name: 'Online' });
-    expect(cashBtn.className).toContain('text-[#EA580C]');
+    expect(payLaterBtn.className).toContain('text-[#EA580C]');
+    expect(cashBtn.className).not.toContain('text-[#EA580C]');
     expect(onlineBtn.className).not.toContain('text-[#EA580C]');
+    expect(screen.queryByLabelText(/Amount Received/i)).not.toBeInTheDocument();
+
+    fireEvent.click(cashBtn);
+    expect(cashBtn.className).toContain('text-[#EA580C]');
     expect(screen.getByLabelText(/Amount Received/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delivery' }));
@@ -119,8 +125,9 @@ describe('PosPage Admin panel button & OrderDetailModal Online support', () => {
     expect(cashBtn.className).toContain('text-[#EA580C]');
     expect(screen.getByLabelText(/Amount Received/i)).toBeInTheDocument();
 
-    // Switching back to Dine-in does not override cashier's manual Cash selection
+    // Switching back to Dine-in sets Dine-in's default (Pay Later)
     fireEvent.click(screen.getByRole('button', { name: 'Dine-in' }));
-    expect(cashBtn.className).toContain('text-[#EA580C]');
+    expect(payLaterBtn.className).toContain('text-[#EA580C]');
+    expect(screen.queryByLabelText(/Amount Received/i)).not.toBeInTheDocument();
   });
 });

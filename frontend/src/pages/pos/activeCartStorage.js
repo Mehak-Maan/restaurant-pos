@@ -5,7 +5,13 @@ const STORAGE_PREFIX = 'pos:active-cart';
 export const ACTIVE_CART_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 const VALID_ORDER_TYPES = ['dine_in', 'takeaway', 'delivery'];
-const VALID_PAYMENT_METHODS = ['cash', 'card', 'online', 'credit'];
+const VALID_PAYMENT_METHODS = ['later', 'cash', 'card', 'online', 'credit'];
+
+export function getDefaultPaymentMethodForOrderType(orderType) {
+  if (orderType === 'takeaway') return 'cash';
+  if (orderType === 'delivery') return 'online';
+  return 'later';
+}
 
 export function getActiveCartStorageKey(user) {
   const id = user?.id != null && String(user.id).trim() !== '' ? String(user.id).trim() : '';
@@ -67,7 +73,7 @@ export function loadActiveCart(user, storage = defaultStorage(), now = Date.now(
     const orderType = VALID_ORDER_TYPES.includes(parsed.orderType) ? parsed.orderType : 'dine_in';
     const paymentMethod = VALID_PAYMENT_METHODS.includes(parsed.paymentMethod)
       ? parsed.paymentMethod
-      : 'cash';
+      : getDefaultPaymentMethodForOrderType(orderType);
     const customerIdNum = Number(parsed.customerId);
     const customerId =
       paymentMethod === 'credit' && Number.isInteger(customerIdNum) && customerIdNum > 0
@@ -108,10 +114,11 @@ export function saveActiveCart(user, state, storage = defaultStorage(), now = Da
       return;
     }
 
+    const orderType = VALID_ORDER_TYPES.includes(state.orderType) ? state.orderType : 'dine_in';
     const payload = {
       savedAt: now,
       items,
-      orderType: VALID_ORDER_TYPES.includes(state.orderType) ? state.orderType : 'dine_in',
+      orderType,
       tableNo: toText(state.tableNo),
       customerId:
         state.paymentMethod === 'credit' && Number.isInteger(Number(state.customerId)) && Number(state.customerId) > 0
@@ -127,7 +134,7 @@ export function saveActiveCart(user, state, storage = defaultStorage(), now = Da
       deliveryAddress: toText(state.deliveryAddress),
       paymentMethod: VALID_PAYMENT_METHODS.includes(state.paymentMethod)
         ? state.paymentMethod
-        : 'cash',
+        : getDefaultPaymentMethodForOrderType(orderType),
     };
     storage?.setItem(key, JSON.stringify(payload));
   } catch {
