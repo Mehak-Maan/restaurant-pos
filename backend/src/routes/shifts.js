@@ -89,6 +89,23 @@ async function computeSummary(client, shift) {
   });
 }
 
+async function getUnpaidNonCreditOrders(client, shiftId) {
+  const { rows } = await client.query(
+    `SELECT order_no
+     FROM orders
+     WHERE shift_id = $1
+       AND status <> 'cancelled'
+       AND payment_status = 'unpaid'
+       AND (payment_method IS NULL OR payment_method <> 'credit')
+     ORDER BY order_no ASC`,
+    [shiftId]
+  );
+  return {
+    count: rows.length,
+    orderNumbers: rows.slice(0, 10).map((r) => r.order_no),
+  };
+}
+
 // GET /shifts/preview
 router.get('/shifts/preview', requireAuthMw, requireRoleMw('admin', 'cashier'), async (req, res) => {
   try {
@@ -98,6 +115,7 @@ router.get('/shifts/preview', requireAuthMw, requireRoleMw('admin', 'cashier'), 
         return { openShift: null, summary: null };
       }
       const summary = await computeSummary(client, shift);
+      const unpaid = await getUnpaidNonCreditOrders(client, shift.id);
       return {
         openShift: {
           ...shift,
@@ -119,8 +137,10 @@ router.get('/shifts/preview', requireAuthMw, requireRoleMw('admin', 'cashier'), 
           orders_count: summary.ordersCount,
           cancelled_count: summary.cancelledCount,
           expected_cash: summary.expectedCash,
+          unpaid_orders_count: unpaid.count,
         },
         summary,
+        unpaid_orders_count: unpaid.count,
       };
     });
     res.json(result);
@@ -139,6 +159,14 @@ router.post('/shifts/close', requireAuthMw, requireRoleMw('admin', 'cashier'), a
       const shift = await getOpenShift(client);
       if (!shift) {
         throw new HttpError(400, 'No open shift to close');
+      }
+      const unpaid = await getUnpaidNonCreditOrders(client, shift.id);
+      if (unpaid.count > 0) {
+        return {
+          blocked: true,
+          count: unpaid.count,
+          unpaidOrders: unpaid.orderNumbers,
+        };
       }
       const openingCash = toNumber(shift.opening_cash) || 0;
 
@@ -211,6 +239,13 @@ router.post('/shifts/close', requireAuthMw, requireRoleMw('admin', 'cashier'), a
 
       return { shift: closedShift, summary, expectedCash, variance };
     });
+
+    if (result.blocked) {
+      return res.status(400).json({
+        error: `${result.count} unpaid order(s) in this shift. Mark them paid or cancel them before closing.`,
+        unpaid_orders: result.unpaidOrders,
+      });
+    }
 
     const { shift, summary, expectedCash, variance } = result;
 

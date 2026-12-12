@@ -92,6 +92,9 @@ test('GET /shifts/preview matches POST /shifts/close and GET /shifts defaults ne
       if (sql.includes("FROM shifts WHERE status = 'open'")) {
         return { rows: openShift.status === 'open' ? [{ ...openShift }] : [] };
       }
+      if (sql.includes('SELECT order_no')) {
+        return { rows: [] };
+      }
       if (sql.includes('FROM orders') && sql.includes('WHERE shift_id = $1')) {
         return {
           rows: [
