@@ -76,5 +76,10 @@ describe('buildConfig printing options', () => {
     } finally {
       warnSpy.mockRestore();
     }
+    expect(() => buildConfig({ SLIP_WIDTH: '23' })).toThrow(/24 and 64/);
+    expect(() => buildConfig({ SLIP_WIDTH: '65' })).toThrow(/24 and 64/);
+    expect(() => buildConfig({ SLIP_WIDTH: 'abc' })).toThrow(/24 and 64/);
+    expect(buildConfig({ SLIP_WIDTH: '' }).slipWidth).toBe(42);
+    expect(buildConfig({ SLIP_WIDTH: '32' }).slipWidth).toBe(32);
   });
 });

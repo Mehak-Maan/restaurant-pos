@@ -26,6 +26,16 @@ function parseCutMode(raw, fallback = 'partial') {
   return fallback;
 }
 
+function parseStrictBoundedInt(raw, fallback, min, max, name) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const trimmed = String(raw).trim();
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max} (got "${trimmed}")`);
+  }
+  return parsed;
+}
+
 export function buildConfig(env = process.env) {
   return {
     port: Number(env.PORT || 4000),
@@ -46,6 +56,7 @@ export function buildConfig(env = process.env) {
     cutMode: parseCutMode(env.CUT_MODE, 'partial'),
     cutFeedLines: parseBoundedInt(env.CUT_FEED_LINES, 0, 0, 10, 'CUT_FEED_LINES'),
     printWidthDots: parseBoundedInt(env.PRINT_WIDTH_DOTS, null, 200, 832, 'PRINT_WIDTH_DOTS'),
+    slipWidth: parseStrictBoundedInt(env.SLIP_WIDTH, 42, 24, 64, 'SLIP_WIDTH'),
     printerStatusCheck: env.PRINTER_STATUS_CHECK === 'true',
     allowSignup: env.ALLOW_SIGNUP === 'true',
     pgBin: env.PG_BIN || 'C:\\Program Files\\PostgreSQL\\18\\bin',
