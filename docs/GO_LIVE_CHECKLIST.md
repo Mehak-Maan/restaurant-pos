@@ -14,7 +14,7 @@ Complete every item below on the restaurant Windows PC before handover. See [DEP
 - [ ] **Go-live defaults:** Auto-print **OFF** (`auto_print = false`; receipt and kitchen ticket are printed manually with the buttons); Udhar **ON** (`allow_credit = true`); `tax_percent = 0` and `service_charge_percent = 0`; real prices set; `PRINT_WIDTH_DOTS=` left **blank** (set `512` only if the real print is narrow; `576` is only for 203 dpi `SRP-352plusIII`).
 - [ ] **Confirm printer model sticker (`SRP-350plusIII` vs `SRP-352plusIII`):** one Bixolon SRP-350plusIII (`KITCHEN_PRINTER` blank = fallback warning is normal), `OPEN_DRAWER=false`, backup sync to Google Drive, and reboot auto-start check.
 - [ ] **Cashier cart total must equal the printed receipt total:** place a `dine_in`, `takeaway`, and `delivery` order with tax/service/delivery set and compare (`service_charge` applies to `dine_in` only).
-- [ ] **Udhar is OFF by default:** `allow_credit` defaults to `false`; turn it ON in **Admin -> Settings** only if the client wants it.
+- [ ] **Udhar ON at go-live (default in code is OFF):** turn `allow_credit` **ON** (`true`) in **Admin -> Settings**.
 - [ ] **Discounts OFF by design:** confirm no discount input is visible on `/pos` (backend rejects any `discount > 0` with `400 "Discounts are not allowed"`).
 - [ ] **Unpriced items hidden from cashier:** items/variants whose price is blank (`NULL`) do not appear on `/pos` until the admin sets a price in **Admin -> Menu**.
 - [ ] **Menu prices & availability reviewed:** enter real prices in **Admin -> Menu** for all active items, and confirm the **Sold out** toggle is admin-only (UI is on **Admin -> Menu** only, and both `PATCH /api/menu-items/:id/availability` and `PUT /api/deals/:id` enforce `admin` role, returning `403` for cashiers).
@@ -29,7 +29,7 @@ Complete every item below on the restaurant Windows PC before handover. See [DEP
 
 ## 4. Bixolon SRP-350plusIII Hardware Verification
 - [ ] **Cashier receipt test (`POST /api/printers/test` & live order):**
-- [ ] **Auto-print vs manual print decided with client:** confirm `auto_print` in **Admin -> Settings** (`true` by default) and test manual **Print Receipt** / **Print Kitchen Ticket** (`POST /api/orders/:id/print`) on the real Bixolon.
+- [ ] **Set Auto-print OFF at go-live (default in code is ON):** set `auto_print` to `false` in **Admin -> Settings** and test manual **Print Receipt** / **Print Kitchen Ticket** (`POST /api/orders/:id/print`) on the real Bixolon.
   - Centered double-size primary restaurant name + centered bold subtitle, address, and phone.
   - Items aligned cleanly within **42 columns** (`@ Rs X each` shown when `qty > 1`).
   - Bold `TOTAL`, plus bold `Cash Received` & `Change` on paid cash orders (when Cash Received entered).
@@ -42,7 +42,7 @@ Complete every item below on the restaurant Windows PC before handover. See [DEP
 - [ ] **Cash drawer (`OPEN_DRAWER=false`):** confirm the restaurant's **manual** cash drawer opens smoothly with its key/latch (no electronic RJ11 drawer-kick test required unless hardware is upgraded later).
 
 ## 5. Shifts, Z-Report, Backups & Reboot
-- [ ] **Customer credit (Udhar) & recovery flow verified:** confirm admin can create/update/deactivate customers and set `credit_limit`, cashier can create customers with `name` + `phone` (`POST /api/customers`, `credit_limit` rejected with `400`), view balances (`GET /api/customers`), place a `credit` order (`unpaid`, respects `credit_limit`), overpayment is rejected (`400`), cash/card/online recoveries update customer balance, and Z-report includes `creditSales` plus `creditRecoveriesCash/Card/Online` (adding only cash recoveries to `expectedCash`). *(Confirm the 5 Udhar policy assumptions in [BUSINESS_RULES.md](BUSINESS_RULES.md) with the restaurant owner.)*
+- [ ] **Customer credit (Udhar) & recovery flow verified:** confirm admin can create/update/deactivate customers and set `credit_limit`, cashier can create customers with `name` + `phone` (`POST /api/customers`, `credit_limit` rejected with `400`), view balances (`GET /api/customers`), place a `credit` order (`unpaid`, respects `credit_limit`), overpayment is rejected (`400`), cash/card/online recoveries update customer balance, and Z-report includes `creditSales` plus `creditRecoveriesCash/Card/Online` (adding only cash recoveries to `expectedCash`).
 - [ ] **Shift open/close + Z-report:** open a shift with an opening float, check **Close Shift** preview & close Z-report, verify Cash/Card/Online/Credit sales, Cash/Card/Online refunds, and Credit Recoveries appear cleanly (and printed Z-report lines stay `<= 42` chars). Confirm **Admin -> Sales History** lists the closed Z-report. (Shift cannot be closed while unpaid non-credit orders exist.)
 - [ ] **Backup in Google Drive folder:** set `BACKUP_DIR` to the Google Drive for desktop synced folder (e.g. `G:\My Drive\restaurant-pos-backups`), click **Admin -> Backup Now**, and verify a non-empty `restaurant_pos_YYYY-MM-DD_HHmm.dump` file appears locally and syncs to Drive.
 - [ ] **Scratch-DB restore test:** run the scratch-DB `pg_restore` check in [RESTORE.md](RESTORE.md) and confirm matching row counts for `orders`, `order_items`, `purchases`, `expenses`, `shifts`, `users`, `customers`, and `customer_payments`, then drop the scratch DB.
