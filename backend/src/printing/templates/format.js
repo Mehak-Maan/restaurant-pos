@@ -1,4 +1,6 @@
-export const SLIP_WIDTH = 42;
+import { config } from '../../config.js';
+
+export const SLIP_WIDTH = config.slipWidth;
 
 /**
  * Strip non-ASCII characters so 80mm thermal printers never print garbled glyphs.
@@ -66,8 +68,8 @@ export function lrLine(left, right, width = SLIP_WIDTH) {
   if (l.length + 1 + r.length <= width) {
     return l + ' '.repeat(width - l.length - r.length) + r;
   }
-  const availableLeft = Math.max(1, width - r.length - 1);
-  return `${l.slice(0, availableLeft)} ${r}`.slice(0, width);
+  const availableLeft = Math.max(0, width - r.length - 1);
+  return availableLeft > 0 ? `${l.slice(0, availableLeft)} ${r}` : r.slice(0, width);
 }
 
 export function formatMoney(amount) {
