@@ -23,7 +23,7 @@ This document summarizes QA Rounds 1–5, Pre-Go-Live hardening (`fix/pre-go-liv
 | Suite | Command | Result | Scope / Notes |
 | --- | --- | --- | --- |
 | **Migrations (`001`–`016`)** | `cd backend && node scripts/migrate.js --status` / `node scripts/migrate.js` | **16 recorded, 0 pending** | Verified on a fresh temporary DB (`schema.sql` + `seed_menu.sql`) and a copy of `restaurant_pos_test` (rerun applied `0` on both). |
-| **Backend Node Tests (`backend/tests/*.test.js`)** | `cd backend && npm test` | **43 / 43 passed** | Verified on `2026-12-12` (`v1.0.0` release check). |
+| **Backend Node Tests (`backend/tests/*.test.js`)** | `cd backend && node --test --test-concurrency=1 tests/*.test.js` | **47 / 47 passed** | Verified on `2026-12-13` (includes `convertOrderToCreditRealDb`, `creditCancelRealDb`, `shiftCloseUnpaid`). |
 | **Backend Printing & Config Suites (`backend/src/**/*.test.js`)** | `cd backend && npm run test:printing` (`bun test`) | **34 / 34 passed (8 suites across 5 files)** | Verified under **Node v22.14.0 via an ESM `bun:test` shim** (`bun` CLI is not installed in this Windows environment). |
 | **Frontend Vitest & Build** | `cd frontend && npm test` / `npm run build` | **57 / 57 passed (14 files); build PASS** | Verified on `2026-12-12` with `VITE_USE_MOCK` unset for build. |
 | **Frontend End-to-End (Playwright)** | `cd frontend && npm run test:e2e` | **22 / 22 passed** | `0` skipped; updated `pos-and-admin.spec.js` `SuccessModal` close selectors (`Done` / `Done / Next Order`) and added manual print mode test. |

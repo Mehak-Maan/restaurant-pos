@@ -110,35 +110,11 @@ function validateOrderRequest(body) {
     return { error: 'customer_id is only allowed for credit orders' };
   }
 
-  const { paid_now, paid_now_method } = body;
-  let parsedPaidNow = null;
-  let parsedPaidNowMethod = null;
-  const hasPaidNow = paid_now !== undefined && paid_now !== null && paid_now !== '';
-  const hasPaidNowMethod = paid_now_method !== undefined && paid_now_method !== null && paid_now_method !== '';
-
-  if (hasPaidNow) {
-    if (normalizedPaymentMethod !== 'credit') {
-      return { error: 'paid_now is only allowed for credit orders' };
-    }
-    if (typeof paid_now === 'boolean') {
-      return { error: 'paid_now must be a positive number' };
-    }
-    const numPaidNow = Number(paid_now);
-    if (!Number.isFinite(numPaidNow) || numPaidNow <= 0) {
-      return { error: 'paid_now must be a positive number' };
-    }
-    if (Math.round(numPaidNow * 100) !== numPaidNow * 100) {
-      return { error: 'paid_now can have at most 2 decimal places' };
-    }
-    parsedPaidNow = roundMoney(numPaidNow);
-
-    if (!hasPaidNowMethod || !['cash', 'card', 'online'].includes(paid_now_method)) {
-      return { error: 'paid_now_method must be one of: cash, card, online' };
-    }
-    parsedPaidNowMethod = paid_now_method;
-  } else if (hasPaidNowMethod) {
-    return { error: 'paid_now_method is only allowed when paid_now is provided' };
+  const parsedPaidNowFields = parsePaidNowFields(body.paid_now, body.paid_now_method, normalizedPaymentMethod === 'credit');
+  if (parsedPaidNowFields.error) {
+    return { error: parsedPaidNowFields.error };
   }
+  const { paidNow: parsedPaidNow, paidNowMethod: parsedPaidNowMethod } = parsedPaidNowFields;
 
   let parsedAmountReceived;
   try {
@@ -214,6 +190,69 @@ function validateOrderRequest(body) {
       items: normalizedItems,
     },
   };
+}
+
+function parsePaidNowFields(paidNowRaw, paidNowMethodRaw, isCredit = true) {
+  const hasPaidNow = paidNowRaw !== undefined && paidNowRaw !== null && paidNowRaw !== '';
+  const hasPaidNowMethod =
+    paidNowMethodRaw !== undefined && paidNowMethodRaw !== null && paidNowMethodRaw !== '';
+
+  if (hasPaidNow) {
+    if (!isCredit) {
+      return { error: 'paid_now is only allowed for credit orders' };
+    }
+    if (typeof paidNowRaw === 'boolean') {
+      return { error: 'paid_now must be a positive number' };
+    }
+    const numPaidNow = Number(paidNowRaw);
+    if (!Number.isFinite(numPaidNow) || numPaidNow <= 0) {
+      return { error: 'paid_now must be a positive number' };
+    }
+    if (Math.round(numPaidNow * 100) !== numPaidNow * 100) {
+      return { error: 'paid_now can have at most 2 decimal places' };
+    }
+    if (!hasPaidNowMethod || !['cash', 'card', 'online'].includes(paidNowMethodRaw)) {
+      return { error: 'paid_now_method must be one of: cash, card, online' };
+    }
+    return { paidNow: roundMoney(numPaidNow), paidNowMethod: paidNowMethodRaw };
+  }
+  if (hasPaidNowMethod) {
+    return { error: 'paid_now_method is only allowed when paid_now is provided' };
+  }
+  return { paidNow: null, paidNowMethod: null };
+}
+
+async function validateAndPrepareCreditOrder(
+  client,
+  { customerId, total, paidNow, getCustomerBalanceSummaryFn }
+) {
+  const { rows: custRows } = await client.query(
+    `SELECT id, name, phone, credit_limit, is_active
+     FROM customers
+     WHERE id = $1
+     FOR UPDATE`,
+    [customerId]
+  );
+  if (custRows.length === 0) {
+    throw new HttpError(400, 'Customer not found');
+  }
+  const creditCustomer = custRows[0];
+  if (!creditCustomer.is_active) {
+    throw new HttpError(400, 'Customer account is inactive');
+  }
+
+  const balSummary = await getCustomerBalanceSummaryFn(client, creditCustomer.id);
+  const creditBalanceBefore = balSummary.balance;
+  const creditBalanceAfter = roundMoney(creditBalanceBefore + total - (paidNow || 0));
+  const creditLimit =
+    creditCustomer.credit_limit === null ? null : toNumber(creditCustomer.credit_limit);
+  if (creditLimit !== null && creditLimit > 0 && creditBalanceAfter > creditLimit) {
+    throw new HttpError(
+      400,
+      `Credit limit exceeded for ${creditCustomer.name} (limit: Rs ${creditLimit}, balance: Rs ${creditBalanceBefore}, order total: Rs ${total})`
+    );
+  }
+  return { creditCustomer, creditBalanceBefore, creditBalanceAfter };
 }
 
 // amount_received: cash handed over by the customer (for "Cash Received" / "Change" on the receipt).
@@ -363,32 +402,15 @@ router.post('/orders', requireAuthMw, requireRoleMw('admin', 'cashier'), async (
       let creditBalanceBefore = 0;
       let creditBalanceAfter = null;
       if (data.payment_method === 'credit') {
-        const { rows: custRows } = await client.query(
-          `SELECT id, name, phone, credit_limit, is_active
-           FROM customers
-           WHERE id = $1
-           FOR UPDATE`,
-          [data.customer_id]
-        );
-        if (custRows.length === 0) {
-          throw new HttpError(400, 'Customer not found');
-        }
-        creditCustomer = custRows[0];
-        if (!creditCustomer.is_active) {
-          throw new HttpError(400, 'Customer account is inactive');
-        }
-
-        const balSummary = await getCustomerBalanceSummaryFn(client, creditCustomer.id);
-        creditBalanceBefore = balSummary.balance;
-        creditBalanceAfter = roundMoney(creditBalanceBefore + total - (data.paid_now || 0));
-        const creditLimit =
-          creditCustomer.credit_limit === null ? null : toNumber(creditCustomer.credit_limit);
-        if (creditLimit !== null && creditLimit > 0 && creditBalanceAfter > creditLimit) {
-          throw new HttpError(
-            400,
-            `Credit limit exceeded for ${creditCustomer.name} (limit: Rs ${creditLimit}, balance: Rs ${creditBalanceBefore}, order total: Rs ${total})`
-          );
-        }
+        const prepared = await validateAndPrepareCreditOrder(client, {
+          customerId: data.customer_id,
+          total,
+          paidNow: data.paid_now,
+          getCustomerBalanceSummaryFn,
+        });
+        creditCustomer = prepared.creditCustomer;
+        creditBalanceBefore = prepared.creditBalanceBefore;
+        creditBalanceAfter = prepared.creditBalanceAfter;
       }
 
       const { rows: counterRows } = await client.query(
@@ -922,6 +944,129 @@ router.patch('/orders/:id/payment', requireAuthMw, requireRoleMw('admin', 'cashi
     return res.json(updated);
   } catch (err) {
     return handleRouteError(res, err, 'PATCH /orders/:id/payment');
+  }
+});
+
+router.post('/orders/:id/convert-to-credit', requireAuthMw, requireRoleMw('admin', 'cashier'), async (req, res) => {
+  try {
+    const id = parsePositiveInt(req.params.id, 'order id');
+    const body = req.body || {};
+    const customerId = parsePositiveInt(body.customer_id, 'customer_id');
+    const parsedPaid = parsePaidNowFields(body.paid_now, body.paid_now_method, true);
+    if (parsedPaid.error) {
+      throw new HttpError(400, parsedPaid.error);
+    }
+    const { paidNow, paidNowMethod } = parsedPaid;
+
+    const updatedOrder = await withTransactionFn(async (client) => {
+      const settings = await getSettingsFn(client);
+      if (settings.allow_credit !== 'true') {
+        throw new HttpError(400, 'Udhar (credit) is turned off');
+      }
+
+      const { rows: orderRows } = await client.query(
+        `SELECT id, order_no, status, payment_method, payment_status, total, shift_id, customer_id, amount_received
+         FROM orders
+         WHERE id = $1
+         FOR UPDATE`,
+        [id]
+      );
+      if (orderRows.length === 0) {
+        throw new HttpError(404, 'Order not found');
+      }
+      const existing = orderRows[0];
+
+      if (existing.status === 'cancelled') {
+        throw new HttpError(400, 'Cancelled orders cannot be converted to credit');
+      }
+      if (existing.payment_method === 'credit') {
+        throw new HttpError(400, 'Order is already a credit order');
+      }
+      if (existing.payment_status !== 'unpaid') {
+        throw new HttpError(400, 'Only unpaid orders can be converted to credit');
+      }
+
+      const { rows: openShiftRows } = await client.query(
+        "SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1"
+      );
+      const openShift = openShiftRows[0] || null;
+      if (!openShift || openShift.id !== existing.shift_id) {
+        throw new HttpError(400, 'Order belongs to a closed shift');
+      }
+
+      const orderTotal = toNumber(existing.total);
+      if (paidNow !== null && paidNow >= orderTotal) {
+        throw new HttpError(400, 'paid_now must be less than the order total; use a normal paid order');
+      }
+
+      const { creditCustomer, creditBalanceBefore, creditBalanceAfter } =
+        await validateAndPrepareCreditOrder(client, {
+          customerId,
+          total: orderTotal,
+          paidNow,
+          getCustomerBalanceSummaryFn,
+        });
+
+      await client.query(
+        `UPDATE orders
+         SET payment_method = 'credit',
+             payment_status = 'unpaid',
+             customer_id = $1,
+             customer_balance_after = $2,
+             amount_received = NULL
+         WHERE id = $3`,
+        [creditCustomer.id, creditBalanceAfter, id]
+      );
+
+      if (paidNow > 0) {
+        await client.query(
+          `INSERT INTO customer_payments (customer_id, amount, method, note, shift_id, created_by, order_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            creditCustomer.id,
+            paidNow,
+            paidNowMethod,
+            `Paid at order #${existing.order_no}`,
+            openShift.id,
+            req.user.id,
+            id,
+          ]
+        );
+      }
+
+      await writeAuditLogFn(client, {
+        userId: req.user.id,
+        action: 'order.convert_to_credit',
+        entity: 'orders',
+        entityId: id,
+        details: {
+          order_no: existing.order_no,
+          old: {
+            payment_method: existing.payment_method,
+            payment_status: existing.payment_status,
+            customer_id: existing.customer_id,
+            amount_received: existing.amount_received,
+          },
+          new: {
+            payment_method: 'credit',
+            payment_status: 'unpaid',
+            customer_id: creditCustomer.id,
+            amount_received: null,
+          },
+          customer_id: creditCustomer.id,
+          paid_now: paidNow || 0,
+          paid_now_method: paidNowMethod || null,
+          balance_before: creditBalanceBefore,
+          balance_after: creditBalanceAfter,
+        },
+      });
+
+      return loadFullOrderFn(client, id);
+    });
+
+    return res.json(updatedOrder);
+  } catch (err) {
+    return handleRouteError(res, err, 'POST /orders/:id/convert-to-credit');
   }
 });
 
