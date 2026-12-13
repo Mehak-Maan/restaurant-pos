@@ -23,10 +23,10 @@ This document summarizes QA Rounds 1–5, Pre-Go-Live hardening (`fix/pre-go-liv
 | Suite | Command | Result | Scope / Notes |
 | --- | --- | --- | --- |
 | **Migrations (`001`–`016`)** | `cd backend && node scripts/migrate.js --status` / `node scripts/migrate.js` | **16 recorded, 0 pending** | Verified on a fresh temporary DB (`schema.sql` + `seed_menu.sql`) and a copy of `restaurant_pos_test` (rerun applied `0` on both). |
-| **Backend Node Tests (`backend/tests/*.test.js`)** | `cd backend && node --test --test-concurrency=1 tests/*.test.js` | **47 / 47 passed** | Verified on `2026-12-13` (includes `convertOrderToCreditRealDb`, `creditCancelRealDb`, `shiftCloseUnpaid`). |
+| **Backend Node Tests (`backend/tests/*.test.js`)** | `cd backend && npm test` | **47 / 47 passed (x3)** | Verified on `2026-12-13` (`v1.0.0` final release check on `ea548f5`; `--test-concurrency=1`). |
 | **Backend Printing & Config Suites (`backend/src/**/*.test.js`)** | `cd backend && npm run test:printing` (`bun test`) | **34 / 34 passed (8 suites across 5 files)** | Verified under **Node v22.14.0 via an ESM `bun:test` shim** (`bun` CLI is not installed in this Windows environment). |
-| **Frontend Vitest & Build** | `cd frontend && npm test` / `npm run build` | **57 / 57 passed (14 files); build PASS** | Verified on `2026-12-12` with `VITE_USE_MOCK` unset for build. |
-| **Frontend End-to-End (Playwright)** | `cd frontend && npm run test:e2e` | **22 / 22 passed** | `0` skipped; updated `pos-and-admin.spec.js` `SuccessModal` close selectors (`Done` / `Done / Next Order`) and added manual print mode test. |
+| **Frontend Vitest & Build** | `cd frontend && npm test` / `npm run build` | **65 / 65 passed (17 files); build PASS** | Verified on `2026-12-13` with `VITE_USE_MOCK` unset for build. |
+| **Frontend End-to-End (Playwright)** | `cd frontend && npm run test:e2e` | **23 / 23 passed** | `0` failed, `0` skipped (`e2e/pos-and-admin.spec.js` + `e2e/pos-audit.spec.js`). |
 | **Live Temp-DB Udhar & Restore E2E** | Node E2E regression script against fresh temp PostgreSQL 18.3 DB (`001`–`015`) + live production backend | **PASS (`LIVE_MIGRATE`, `REGRESSION_ORDERS`, `LIVE_UDHAR_E2E`, `LIVE_BACKUP_RESTORE`)** | Verified auth/RBAC, server totals, discount `400`, Urdu customer `عمر فاروق`, `credit_limit`, cancel `was_paid=false`, cash/online/voided-card recoveries, live Z-report preview vs close parity, closed-shift void `400`, `/reports/credit`, `/reports/sales?payment_method=credit`, `credit_ledger` CSV, and `pg_dump`/`pg_restore` row count parity across all 8 core tables (`orders`, `order_items`, `purchases`, `expenses`, `shifts`, `users`, `customers`, `customer_payments`). |
 
 ---
