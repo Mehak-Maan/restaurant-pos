@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Banknote, CreditCard, Search, Smartphone, X } from 'lucide-react';
+import { ArrowLeft, Search, X } from 'lucide-react';
 import { api } from '../../../api';
+import WapsiPaymentForm from '../../../components/WapsiPaymentForm.jsx';
 
 function formatPrice(amount) {
   return `Rs ${Number(amount || 0).toLocaleString('en-PK')}`;
@@ -14,9 +15,6 @@ export default function CashierCustomersModal({ open, onClose, onShowToast }) {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  const [payAmount, setPayAmount] = useState('');
-  const [payMethod, setPayMethod] = useState('cash');
-  const [payNote, setPayNote] = useState('');
   const [payError, setPayError] = useState('');
   const [paying, setPaying] = useState(false);
 
@@ -54,9 +52,6 @@ export default function CashierCustomersModal({ open, onClose, onShowToast }) {
 
   useEffect(() => {
     if (!open || !selectedId) return;
-    setPayAmount('');
-    setPayMethod('cash');
-    setPayNote('');
     setPayError('');
     loadDetail(selectedId);
   }, [open, selectedId, loadDetail]);
@@ -72,33 +67,21 @@ export default function CashierCustomersModal({ open, onClose, onShowToast }) {
     );
   });
 
-  const handleReceivePayment = async (e) => {
-    e.preventDefault();
+  const handleReceivePayment = async ({ amount, method, note }) => {
     setPayError('');
-    const balance = Number(detail?.balance || 0);
-    const num = Number(payAmount);
-    if (!Number.isFinite(num) || num <= 0) {
-      setPayError('Amount must be greater than 0.');
-      return;
-    }
-    if (num > balance) {
-      setPayError(`Amount cannot exceed balance (${formatPrice(balance)}).`);
-      return;
-    }
-
     try {
       setPaying(true);
       await api.recordCustomerPayment(detail.id, {
-        amount: num,
-        method: payMethod,
-        ...(payNote.trim() ? { note: payNote.trim() } : {}),
+        amount,
+        method,
+        ...(note ? { note } : {}),
       });
-      onShowToast?.('success', `Recorded ${formatPrice(num)} payment for ${detail.name}`);
-      setPayAmount('');
-      setPayNote('');
+      onShowToast?.('success', `Recorded ${formatPrice(amount)} payment for ${detail.name}`);
       await Promise.all([loadDetail(detail.id), loadList()]);
+      return true;
     } catch (err) {
       setPayError(err?.message || 'Failed to record payment');
+      return false;
     } finally {
       setPaying(false);
     }
@@ -208,71 +191,14 @@ export default function CashierCustomersModal({ open, onClose, onShowToast }) {
               </div>
 
               {Number(detail.balance) > 0 && (
-                <form onSubmit={handleReceivePayment} className="rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-card)] p-4 space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
-                    Receive Payment (Wapsi)
-                  </h3>
-                  {payError && (
-                    <p role="alert" className="text-xs font-semibold text-[#DC2626]">
-                      {payError}
-                    </p>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="wapsi-amount" className="block text-xs font-semibold text-[var(--pos-muted)] mb-1">
-                        Amount (Rs)
-                      </label>
-                      <input
-                        id="wapsi-amount"
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={payAmount}
-                        onChange={(e) => setPayAmount(e.target.value)}
-                        placeholder={`Max ${detail.balance}`}
-                        className="w-full h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm font-bold text-[var(--pos-text)]"
-                      />
-                    </div>
-                    <div>
-                      <span className="block text-xs font-semibold text-[var(--pos-muted)] mb-1">Method</span>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {[
-                          { value: 'cash', label: 'Cash', Icon: Banknote },
-                          { value: 'card', label: 'Card', Icon: CreditCard },
-                          { value: 'online', label: 'Online', Icon: Smartphone },
-                        ].map(({ value, label, Icon }) => (
-                          <button
-                            key={value}
-                            type="button"
-                            onClick={() => setPayMethod(value)}
-                            className={`h-11 rounded-xl text-xs font-bold flex items-center justify-center gap-1 border cursor-pointer ${
-                              payMethod === value
-                                ? 'bg-[#0F172A] dark:bg-[#EA580C] text-white border-transparent'
-                                : 'bg-[var(--pos-surface)] border-[var(--pos-border)] text-[var(--pos-text)]'
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5" />
-                            <span>{label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <input
-                    type="text"
-                    value={payNote}
-                    onChange={(e) => setPayNote(e.target.value)}
-                    placeholder="Optional note (e.g. partial wapsi)"
-                    className="w-full h-10 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm text-[var(--pos-text)]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={paying}
-                    className="w-full h-11 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-50 text-white text-sm font-bold cursor-pointer"
-                  >
-                    {paying ? 'Recording...' : 'Record Payment'}
-                  </button>
-                </form>
+                <WapsiPaymentForm
+                  customerId={detail.id}
+                  balance={detail.balance}
+                  paying={paying}
+                  errorMessage={payError}
+                  onClearError={() => setPayError('')}
+                  onSubmit={handleReceivePayment}
+                />
               )}
 
               <div className="space-y-2">

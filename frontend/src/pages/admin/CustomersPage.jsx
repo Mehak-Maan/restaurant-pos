@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Edit2, Eye, Plus, Search, UserCheck, UserX } from 'lucide-react';
 import { api } from '../../api';
+import WapsiPaymentForm from '../../components/WapsiPaymentForm.jsx';
 import {
   Badge,
   Button,
@@ -31,9 +32,6 @@ export default function CustomersPage() {
 
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [payAmount, setPayAmount] = useState('');
-  const [payMethod, setPayMethod] = useState('cash');
-  const [payNote, setPayNote] = useState('');
   const [paying, setPaying] = useState(false);
   const [confirmVoidId, setConfirmVoidId] = useState(null);
   const [voiding, setVoiding] = useState(false);
@@ -123,9 +121,6 @@ export default function CustomersPage() {
     try {
       setDetailLoading(true);
       setConfirmVoidId(null);
-      setPayAmount('');
-      setPayMethod('cash');
-      setPayNote('');
       const data = await api.getCustomer(cust.id);
       setDetail(data);
     } catch (err) {
@@ -135,31 +130,21 @@ export default function CustomersPage() {
     }
   };
 
-  const handleRecordPayment = async (e) => {
-    e.preventDefault();
-    if (!detail) return;
-    const amt = Number(payAmount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      toast.error('Amount must be greater than 0.');
-      return;
-    }
-    if (amt > Number(detail.balance || 0)) {
-      toast.error(`Amount cannot exceed balance (${formatRs(detail.balance)}).`);
-      return;
-    }
+  const handleRecordPayment = async ({ amount, method, note }) => {
+    if (!detail) return false;
     try {
       setPaying(true);
       await api.recordCustomerPayment(detail.id, {
-        amount: amt,
-        method: payMethod,
-        ...(payNote.trim() ? { note: payNote.trim() } : {}),
+        amount,
+        method,
+        ...(note ? { note } : {}),
       });
-      toast.success(`Recorded ${formatRs(amt)} payment.`);
-      setPayAmount('');
-      setPayNote('');
+      toast.success(`Recorded ${formatRs(amount)} payment.`);
       await Promise.all([openDetail(detail), loadCustomers()]);
+      return true;
     } catch (err) {
       toast.error(err.message || 'Failed to record payment');
+      return false;
     } finally {
       setPaying(false);
     }
@@ -367,41 +352,12 @@ export default function CustomersPage() {
               </div>
 
               {Number(detail.balance) > 0 && (
-                <form onSubmit={handleRecordPayment} className="rounded-xl border border-[var(--pos-border)] p-3.5 space-y-2.5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[var(--pos-muted)]">
-                    Receive Payment (Wapsi)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={payAmount}
-                      onChange={(e) => setPayAmount(e.target.value)}
-                      placeholder="Amount (Rs)"
-                      className="h-10 px-3 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm"
-                    />
-                    <select
-                      value={payMethod}
-                      onChange={(e) => setPayMethod(e.target.value)}
-                      className="h-10 px-3 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm"
-                    >
-                      <option value="cash">Cash</option>
-                      <option value="card">Card</option>
-                      <option value="online">Online</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={payNote}
-                      onChange={(e) => setPayNote(e.target.value)}
-                      placeholder="Note (optional)"
-                      className="h-10 px-3 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm"
-                    />
-                  </div>
-                  <Button type="submit" size="sm" disabled={paying}>
-                    {paying ? 'Recording...' : 'Record Payment'}
-                  </Button>
-                </form>
+                <WapsiPaymentForm
+                  customerId={detail.id}
+                  balance={detail.balance}
+                  paying={paying}
+                  onSubmit={handleRecordPayment}
+                />
               )}
 
               <div>
