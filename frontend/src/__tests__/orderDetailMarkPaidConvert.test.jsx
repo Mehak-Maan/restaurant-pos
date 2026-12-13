@@ -53,7 +53,7 @@ describe('OrderDetailModal Cash Amount Received and Baaqi Udhar', () => {
     mocks.getPublicSettings.mockReset().mockResolvedValue({ allow_credit: false });
   });
 
-  it('shows Amount Received & live Change on Cash, disables Mark Paid when < total, sends amount_received, and hides on Card', async () => {
+  it('requires explicit method selection and Cash amount on unpaid orders, enables on Exact or Card, and sends amount_received only on Cash', async () => {
     mocks.updateOrderPayment.mockResolvedValue({
       ...unpaidOrder,
       payment_method: 'cash',
@@ -72,35 +72,77 @@ describe('OrderDetailModal Cash Amount Received and Baaqi Udhar', () => {
       />
     );
 
-    const cashInput = await screen.findByLabelText(/Amount Received \(Rs\)/i);
-    expect(screen.getByRole('button', { name: 'Exact' })).toBeInTheDocument();
-
-    fireEvent.change(cashInput, { target: { value: '800' } });
-    expect(screen.getByRole('alert')).toHaveTextContent('Amount received is less than total');
-    expect(screen.getByRole('button', { name: 'Mark Paid' })).toBeDisabled();
-
-    fireEvent.change(cashInput, { target: { value: '1500' } });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('Rs 500')).toBeInTheDocument();
-    const markPaidBtn = screen.getByRole('button', { name: 'Mark Paid' });
-    expect(markPaidBtn).toBeEnabled();
-
-    // Switching to Card hides Amount Received
-    fireEvent.click(screen.getByRole('button', { name: 'Card' }));
+    // Initially no method selected -> Mark Paid disabled + hint
+    const markPaidBtn = await screen.findByRole('button', { name: 'Mark Paid' });
+    expect(markPaidBtn).toBeDisabled();
+    expect(screen.getByText('Pehle payment method chuno')).toBeInTheDocument();
     expect(screen.queryByLabelText(/Amount Received \(Rs\)/i)).not.toBeInTheDocument();
 
-    // Switch back to Cash and submit
+    // Selecting Cash -> Amount Received required -> still disabled until entered
     fireEvent.click(screen.getByRole('button', { name: 'Cash' }));
-    fireEvent.change(screen.getByLabelText(/Amount Received \(Rs\)/i), {
-      target: { value: '1500' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark Paid' }));
+    const cashInput = screen.getByLabelText(/Amount Received \(Rs\)/i);
+    expect(screen.getByText('Customer ne kitne diye likho (ya Exact dabao)')).toBeInTheDocument();
+    expect(markPaidBtn).toBeDisabled();
+
+    // Exact fills total and enables Mark Paid
+    fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+    expect(cashInput).toHaveValue(1000);
+    expect(screen.getByTestId('mark-paid-summary')).toHaveTextContent(
+      'Rs 1,000 | Cash | Received Rs 1,000 | Change Rs 0'
+    );
+    expect(markPaidBtn).toBeEnabled();
+
+    // < total shows error and disables Mark Paid
+    fireEvent.change(cashInput, { target: { value: '800' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Amount received is less than total');
+    expect(markPaidBtn).toBeDisabled();
+
+    // 1500 -> summary + Change Rs 500 + amount_received: 1500
+    fireEvent.change(cashInput, { target: { value: '1500' } });
+    expect(screen.getByTestId('mark-paid-summary')).toHaveTextContent(
+      'Rs 1,000 | Cash | Received Rs 1,500 | Change Rs 500'
+    );
+    expect(markPaidBtn).toBeEnabled();
+    fireEvent.click(markPaidBtn);
 
     await waitFor(() => {
       expect(mocks.updateOrderPayment).toHaveBeenCalledWith(50, {
         payment_method: 'cash',
         payment_status: 'paid',
         amount_received: 1500,
+      });
+    });
+  });
+
+  it('enables Mark Paid immediately on Card without Amount Received and omits amount_received', async () => {
+    mocks.updateOrderPayment.mockResolvedValue({
+      ...unpaidOrder,
+      payment_method: 'card',
+      payment_status: 'paid',
+    });
+
+    render(
+      <OrderDetailModal
+        orderId={50}
+        allowCredit={false}
+        onClose={vi.fn()}
+        onOrderUpdated={vi.fn()}
+        onReprint={vi.fn()}
+        onRepeatOrder={vi.fn()}
+      />
+    );
+
+    const markPaidBtn = await screen.findByRole('button', { name: 'Mark Paid' });
+    fireEvent.click(screen.getByRole('button', { name: 'Card' }));
+    expect(screen.queryByLabelText(/Amount Received \(Rs\)/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('mark-paid-summary')).toHaveTextContent('Rs 1,000 | Card');
+    expect(markPaidBtn).toBeEnabled();
+
+    fireEvent.click(markPaidBtn);
+    await waitFor(() => {
+      expect(mocks.updateOrderPayment).toHaveBeenCalledWith(50, {
+        payment_method: 'card',
+        payment_status: 'paid',
       });
     });
   });

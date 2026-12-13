@@ -91,7 +91,7 @@ export default function OrderDetailModal({
   const [error, setError] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('cash');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('');
   const [cashReceivedInput, setCashReceivedInput] = useState('');
   const [fetchedAllowCredit, setFetchedAllowCredit] = useState(false);
   const [localCustomers, setLocalCustomers] = useState([]);
@@ -136,7 +136,11 @@ export default function OrderDetailModal({
       .then((data) => {
         if (!active) return;
         setOrder(data);
-        setSelectedPaymentMethod(data.payment_method || 'cash');
+        setSelectedPaymentMethod(
+          data.payment_status === 'paid' || data.payment_method === 'credit'
+            ? data.payment_method || 'cash'
+            : ''
+        );
       })
       .catch((err) => {
         if (!active) return;
@@ -722,8 +726,29 @@ export default function OrderDetailModal({
                           ) / 100
                         : 0;
 
+                      const cashInputRequiredMissing =
+                        !isPaid && selectedPaymentMethod === 'cash' && !hasCashInput;
+                      const isMarkPaidReady =
+                        selectedPaymentMethod === 'cash'
+                          ? hasCashInput && !isCashShort
+                          : selectedPaymentMethod === 'card' ||
+                            selectedPaymentMethod === 'online';
+                      const markPaidMethodLabel =
+                        selectedPaymentMethod === 'cash'
+                          ? 'Cash'
+                          : selectedPaymentMethod === 'card'
+                          ? 'Card'
+                          : selectedPaymentMethod === 'online'
+                          ? 'Online'
+                          : '';
+
                       return (
                         <div className="space-y-3">
+                          {!isPaid && (
+                            <p className="text-xs font-semibold text-[var(--pos-muted)]">
+                              Customer ne kaise payment ki?
+                            </p>
+                          )}
                           <div className="flex items-center gap-2 flex-wrap">
                             {methodOptions.map(({ value, label, Icon }) => (
                               <button
@@ -742,9 +767,9 @@ export default function OrderDetailModal({
                               </button>
                             ))}
 
-                            {selectedPaymentMethod !== 'convert_credit' && (
+                            {isPaid && selectedPaymentMethod !== 'convert_credit' && (
                               <>
-                                {isAdmin && isPaid && (
+                                {isAdmin && (
                                   <button
                                     type="button"
                                     disabled={actionLoading}
@@ -760,14 +785,13 @@ export default function OrderDetailModal({
                                   disabled={
                                     actionLoading ||
                                     isCashShort ||
-                                    (isPaid &&
-                                      order.payment_method === selectedPaymentMethod &&
+                                    (order.payment_method === selectedPaymentMethod &&
                                       !hasCashInput)
                                   }
                                   onClick={() => handlePaymentSave(selectedPaymentMethod, 'paid')}
                                   className="ml-auto h-11 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
                                 >
-                                  {isPaid ? 'Update Payment' : 'Mark Paid'}
+                                  Update Payment
                                 </button>
                               </>
                             )}
@@ -789,7 +813,9 @@ export default function OrderDetailModal({
                                   step="1"
                                   value={cashReceivedInput}
                                   onChange={(e) => setCashReceivedInput(e.target.value)}
-                                  placeholder={`Exact (${orderTotal})`}
+                                  placeholder={
+                                    isPaid ? `Exact (${orderTotal})` : 'Enter cash received'
+                                  }
                                   className="w-full h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm font-bold text-[var(--pos-text)]"
                                 />
                               </div>
@@ -830,6 +856,39 @@ export default function OrderDetailModal({
                                   <span>{formatPrice(cashInputChange)}</span>
                                 </div>
                               )}
+                            </div>
+                          )}
+
+                          {!isPaid && selectedPaymentMethod !== 'convert_credit' && (
+                            <div className="pt-2 border-t border-[var(--pos-border)] space-y-2">
+                              {!selectedPaymentMethod && (
+                                <p className="text-xs font-medium text-[var(--pos-muted)]">
+                                  Pehle payment method chuno
+                                </p>
+                              )}
+                              {cashInputRequiredMissing && (
+                                <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                  Customer ne kitne diye likho (ya Exact dabao)
+                                </p>
+                              )}
+                              {isMarkPaidReady && (
+                                <p
+                                  data-testid="mark-paid-summary"
+                                  className="text-xs font-bold text-[var(--pos-text)] bg-[var(--pos-surface)] border border-[var(--pos-border)] rounded-xl px-3 py-2"
+                                >
+                                  {selectedPaymentMethod === 'cash'
+                                    ? `${formatPrice(orderTotal)} | ${markPaidMethodLabel} | Received ${formatPrice(parsedCash)} | Change ${formatPrice(cashInputChange)}`
+                                    : `${formatPrice(orderTotal)} | ${markPaidMethodLabel}`}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                disabled={actionLoading || !isMarkPaidReady}
+                                onClick={() => handlePaymentSave(selectedPaymentMethod, 'paid')}
+                                className="w-full h-11 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+                              >
+                                Mark Paid
+                              </button>
                             </div>
                           )}
 
