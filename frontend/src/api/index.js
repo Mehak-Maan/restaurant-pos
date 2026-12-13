@@ -842,14 +842,119 @@ function mockUpdateOrderPayment(id, payment) {
   if (index === -1) {
     return Promise.reject(new Error('Order not found'));
   }
+  const nextMethod =
+    payment.payment_method !== undefined
+      ? payment.payment_method
+      : mockOrders[index].payment_method;
+  const nextStatus =
+    payment.payment_status !== undefined
+      ? payment.payment_status
+      : mockOrders[index].payment_status;
+  let nextAmountReceived = mockOrders[index].amount_received ?? null;
+  if (nextStatus === 'paid' && nextMethod === 'cash') {
+    if (payment.amount_received !== undefined && payment.amount_received !== null) {
+      nextAmountReceived = Number(payment.amount_received);
+    }
+  } else {
+    nextAmountReceived = null;
+  }
   mockOrders[index] = {
     ...mockOrders[index],
-    ...(payment.payment_method !== undefined
-      ? { payment_method: payment.payment_method }
-      : {}),
-    ...(payment.payment_status !== undefined
-      ? { payment_status: payment.payment_status }
-      : {}),
+    payment_method: nextMethod,
+    payment_status: nextStatus,
+    amount_received: nextAmountReceived,
+  };
+  return wait(cloneOrder(mockOrders[index]));
+}
+
+function mockConvertOrderToCredit(id, body = {}) {
+  const index = mockOrders.findIndex((order) => Number(order.id) === Number(id));
+  if (index === -1) {
+    const err = new Error('Order not found');
+    err.status = 404;
+    return Promise.reject(err);
+  }
+  const existing = mockOrders[index];
+  if (!mockSettings.allow_credit) {
+    const err = new Error('Udhar (credit) is turned off');
+    err.status = 400;
+    return Promise.reject(err);
+  }
+  if (existing.status === 'cancelled') {
+    const err = new Error('Cancelled order cannot be converted to Udhar');
+    err.status = 400;
+    return Promise.reject(err);
+  }
+  if (existing.payment_status === 'paid') {
+    const err = new Error('Paid order cannot be converted to Udhar');
+    err.status = 400;
+    return Promise.reject(err);
+  }
+  if (existing.payment_method === 'credit') {
+    const err = new Error('Order is already an Udhar order');
+    err.status = 400;
+    return Promise.reject(err);
+  }
+  const cid = Number(body.customer_id);
+  const customer = mockCustomers.find((c) => Number(c.id) === cid && c.is_active);
+  if (!customer) {
+    const err = new Error('Active customer not found');
+    err.status = 400;
+    return Promise.reject(err);
+  }
+  const total = Number(existing.total || 0);
+  let paidNow = 0;
+  let paidNowMethod = null;
+  if (body.paid_now !== undefined && body.paid_now !== null && body.paid_now !== '') {
+    const numPaid = Number(body.paid_now);
+    if (!Number.isFinite(numPaid) || numPaid <= 0 || numPaid >= total) {
+      const err = new Error('paid_now must be between 0 and order total');
+      err.status = 400;
+      return Promise.reject(err);
+    }
+    if (!['cash', 'card', 'online'].includes(body.paid_now_method)) {
+      const err = new Error('paid_now_method must be cash, card, or online');
+      err.status = 400;
+      return Promise.reject(err);
+    }
+    paidNow = Math.round(numPaid * 100) / 100;
+    paidNowMethod = body.paid_now_method;
+  }
+
+  const prevBal = computeMockCustomerSummary(customer.id).balance;
+  const due = Math.round((total - paidNow) * 100) / 100;
+  if (Number(customer.credit_limit || 0) > 0 && prevBal + due > Number(customer.credit_limit)) {
+    const err = new Error('Customer credit limit exceeded');
+    err.status = 400;
+    return Promise.reject(err);
+  }
+
+  if (paidNow > 0) {
+    mockCustomerPayments.push({
+      id: nextMockId(mockCustomerPayments),
+      customer_id: customer.id,
+      order_id: existing.id,
+      order_no: existing.order_no,
+      amount: paidNow,
+      payment_method: paidNowMethod,
+      notes: `Advance on Order #${existing.order_no}`,
+      voided_at: null,
+      created_at: new Date().toISOString(),
+    });
+  }
+
+  mockOrders[index] = {
+    ...existing,
+    payment_method: 'credit',
+    payment_status: 'unpaid',
+    amount_received: null,
+    customer_id: customer.id,
+    customer_name: customer.name,
+    credit_paid_now: paidNow,
+    credit_paid_now_method: paidNowMethod,
+    credit_balance_due: due,
+    customer_balance_after: Math.round((prevBal + due) * 100) / 100,
+    customer_balance_current: Math.round((prevBal + due) * 100) / 100,
   };
   return wait(cloneOrder(mockOrders[index]));
 }
@@ -1817,6 +1922,10 @@ export const api = {
     USE_MOCK
       ? mockUpdateOrderPayment(id, payment)
       : request('PATCH', `/orders/${id}/payment`, payment),
+  convertOrderToCredit: (id, body) =>
+    USE_MOCK
+      ? mockConvertOrderToCredit(id, body)
+      : request('POST', `/orders/${id}/convert-to-credit`, body),
   printOrder: (orderId, target) =>
     USE_MOCK
       ? mockPrintOrder(orderId, target)

@@ -1709,6 +1709,10 @@ export default function PosPage({ user, onLogout }) {
             reprintingKey={reprintingKey}
             onRefreshFailedJobs={refreshFailedJobs}
             onOrdersSummaryChange={refreshOrdersAndSales}
+            allowCredit={billingRates.allow_credit}
+            customers={customers}
+            customersLoading={customersLoading}
+            onRefreshCustomers={refreshCustomers}
           />
         </main>
       ) : (

@@ -105,6 +105,10 @@ export default function OrdersScreen({
   reprintingKey,
   onRefreshFailedJobs,
   onOrdersSummaryChange,
+  allowCredit,
+  customers,
+  customersLoading,
+  onRefreshCustomers,
 }) {
   const [orders, setOrders] = useState([]);
   const [todaySummary, setTodaySummary] = useState({ totalSales: 0, activeCount: 0 });
@@ -651,6 +655,10 @@ export default function OrdersScreen({
         onReprint={onReprint}
         onRepeatOrder={onRepeatOrder}
         reprintingKey={reprintingKey}
+        allowCredit={allowCredit}
+        customers={customers}
+        customersLoading={customersLoading}
+        onRefreshCustomers={onRefreshCustomers}
       />
     </div>
   );
