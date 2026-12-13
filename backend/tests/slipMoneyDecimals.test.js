@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { formatMoney, SLIP_WIDTH } from '../src/printing/templates/format.js';
 import { buildReceiptFormatted } from '../src/printing/templates/receipt.js';
 import { buildZReport } from '../src/printing/templates/zReport.js';
 import { buildCancelSlip } from '../src/printing/templates/cancelSlip.js';
+
+const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('formatMoney preserves up to 2 decimals without trailing zeros and handles edge cases', () => {
   assert.equal(formatMoney(403), 'Rs 403');
@@ -133,5 +138,94 @@ test('Udhar receipt, Z-report, and cancel slip handle fractional amounts within 
   assert.ok(cancelLines.length > 0);
   for (const line of cancelLines) {
     assert.equal(line.length <= SLIP_WIDTH, true);
+  }
+});
+
+test('fractional amounts (17.5, 402.5, 97.5, 1,234,567.5) render intact and <= width at both SLIP_WIDTH=32 and 42', () => {
+  const script = `
+    import { SLIP_WIDTH } from './src/printing/templates/format.js';
+    import { buildReceiptFormatted } from './src/printing/templates/receipt.js';
+    import { buildKitchenTicket } from './src/printing/templates/kitchenTicket.js';
+    import { buildCancelSlip } from './src/printing/templates/cancelSlip.js';
+    import { buildZReport } from './src/printing/templates/zReport.js';
+
+    const cashOrder = {
+      order_no: 91,
+      order_date: '2026-12-13',
+      order_type: 'dine_in',
+      table_no: '4',
+      subtotal: 350,
+      discount: 0,
+      tax_percent: 5,
+      tax_amount: 17.5,
+      service_charge: 35,
+      delivery_charge: 0,
+      total: 402.5,
+      payment_method: 'cash',
+      payment_status: 'paid',
+      amount_received: 500,
+      items: [{ item_name: 'Chicken Karahi', variant_name: 'Quarter', qty: 1, unit_price: 350, line_total: 350 }],
+    };
+    const creditOrder = {
+      ...cashOrder,
+      order_no: 95,
+      payment_method: 'credit',
+      payment_status: 'unpaid',
+      amount_received: null,
+      customer_name: 'Haji Akram',
+      credit_paid_now: 100,
+      credit_paid_now_method: 'cash',
+      credit_balance_due: 302.5,
+      customer_balance_after: 1234567.5,
+    };
+    const zReport = buildZReport({
+      opening_cash: 1000,
+      closing_cash: 1402.5,
+      sales_total: 402.5,
+      cash_sales_gross: 402.5,
+      card_sales: 0,
+      online_sales: 0,
+      expected_cash: 1402.5,
+    });
+
+    console.log(JSON.stringify({
+      SLIP_WIDTH,
+      cashReceipt: buildReceiptFormatted(cashOrder).lines,
+      creditReceipt: buildReceiptFormatted(creditOrder).lines,
+      kitchen: buildKitchenTicket(cashOrder),
+      cancel: buildCancelSlip(cashOrder, 'Customer changed order'),
+      zReport,
+    }));
+  `;
+
+  for (const w of [32, 42]) {
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: BACKEND_DIR,
+      env: { ...process.env, SLIP_WIDTH: String(w) },
+      encoding: 'utf8',
+    });
+    const res = JSON.parse(out);
+    assert.equal(res.SLIP_WIDTH, w);
+
+    for (const [name, lines] of [
+      ['cashReceipt', res.cashReceipt],
+      ['creditReceipt', res.creditReceipt],
+      ['kitchen', res.kitchen],
+      ['cancel', res.cancel],
+      ['zReport', res.zReport],
+    ]) {
+      assert.ok(lines.length > 0);
+      for (const line of lines) {
+        assert.equal(line.length <= w, true, `${name} line > ${w}: "${line}"`);
+      }
+    }
+
+    assert.equal(res.cashReceipt.some((l) => l.includes('Tax (5%)') && l.endsWith('Rs 17.5')), true);
+    assert.equal(res.cashReceipt.some((l) => l.startsWith('TOTAL') && l.endsWith('Rs 402.5')), true);
+    assert.equal(res.cashReceipt.some((l) => l.startsWith('Change') && l.endsWith('Rs 97.5')), true);
+    assert.equal(res.creditReceipt.some((l) => l.includes('Rs 302.5')), true);
+    assert.equal(res.creditReceipt.some((l) => l.includes('Rs 1,234,567.5')), true);
+    assert.equal(res.zReport.some((l) => l.includes('Rs 402.5')), true);
+    assert.equal(res.zReport.some((l) => l.includes('Rs 1,402.5')), true);
   }
 });
