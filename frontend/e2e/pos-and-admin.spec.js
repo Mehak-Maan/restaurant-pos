@@ -386,6 +386,60 @@ test.describe('Cashier POS flow (mock mode)', () => {
     await closeSuccessModal(page);
   });
 
+  test('Pay Later dine-in order can be converted to Baaqi Udhar with advance from Order Detail', async ({
+    page,
+  }) => {
+    await signIn(page, ADMIN);
+    await expect(page).toHaveURL(/\/admin$/);
+
+    await page.getByRole('link', { name: 'Settings' }).first().click();
+    await expect(page).toHaveURL(/\/admin\/settings$/);
+
+    const udharSwitch = page.getByRole('switch', {
+      name: /Udhar \(Pay Later\)/i,
+    });
+    if ((await udharSwitch.getAttribute('aria-checked')) !== 'true') {
+      await udharSwitch.click();
+    }
+    await expect(udharSwitch).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: /Save Settings/i }).click();
+
+    await page.getByRole('link', { name: /Cashier POS/i }).click();
+    await expect(page).toHaveURL(/\/pos$/);
+
+    await addTikkaPizzaSmallToCart(page);
+    const cart = getCart(page);
+    await cart.getByLabel(/Table Number/i).fill('44');
+    await cart.getByRole('button', { name: /Place Order/i }).click();
+    const reviewDialog = page.getByRole('dialog');
+    await expect(reviewDialog).toContainText(/Baad mein \(Unpaid\)/i);
+    await reviewDialog.getByRole('button', { name: /Confirm & Place Order/i }).click();
+    await closeSuccessModal(page);
+
+    await page.getByRole('button', { name: /Today's Orders/i }).click();
+    await page.getByText(/Table 44/i).first().click();
+
+    const detailDialog = page.getByRole('dialog');
+    await expect(detailDialog).toBeVisible();
+    await detailDialog.getByRole('button', { name: 'Baaqi Udhar' }).click();
+
+    await detailDialog.getByRole('button', { name: 'New Customer' }).click();
+    await detailDialog.getByPlaceholder('Customer Name *').fill('Baaqi Test Customer');
+    await detailDialog.getByPlaceholder('Phone Number *').fill('03007654321');
+    await detailDialog.getByRole('button', { name: 'Save & Select Customer' }).click();
+
+    await detailDialog.getByLabel(/Abhi kitne paise de raha hai/i).fill('200');
+    await detailDialog.getByRole('button', { name: 'Cash' }).last().click();
+    await expect(detailDialog.getByTestId('convert-baqi-udhar')).toHaveText('Rs 350');
+
+    await detailDialog.getByRole('button', { name: 'Confirm Baaqi Udhar' }).click();
+
+    await expect(detailDialog).toContainText(/UDHAR – Baaqi Test Customer/i);
+    await expect(detailDialog).toContainText('Balance due (this order)');
+    await expect(detailDialog).toContainText('Rs 350');
+    await expect(detailDialog.getByRole('button', { name: 'Mark Paid' })).toHaveCount(0);
+  });
+
   test('POS header and payment buttons fit cleanly at 1280px and 375px', async ({ page }) => {
     await signIn(page, ADMIN);
     await page.goto('/pos');

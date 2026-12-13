@@ -3,20 +3,26 @@ import {
   Banknote,
   CheckCircle2,
   ChefHat,
+  Clock,
   CreditCard,
   Printer,
   Repeat,
+  Search,
   Smartphone,
   StickyNote,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { api } from '../../../api';
 import { formatPaymentMethod } from '../../../components/format.js';
+import { validatePaidNow } from '../orderPricing.js';
 import {
   getOrderPrintStatus,
   getPrintButtonLabel,
   getPrintStatusMeta,
 } from '../printStatusHelpers.js';
+
+const QUICK_CASH_AMOUNTS = [500, 1000, 2000, 5000];
 
 function formatPrice(amount) {
   return `Rs ${Number(amount || 0).toLocaleString('en-PK')}`;
@@ -75,6 +81,10 @@ export default function OrderDetailModal({
   onReprint,
   onRepeatOrder,
   reprintingKey,
+  allowCredit,
+  customers: customersProp,
+  customersLoading: customersLoadingProp = false,
+  onRefreshCustomers,
 }) {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -82,8 +92,28 @@ export default function OrderDetailModal({
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('cash');
+  const [cashReceivedInput, setCashReceivedInput] = useState('');
+  const [fetchedAllowCredit, setFetchedAllowCredit] = useState(false);
+  const [localCustomers, setLocalCustomers] = useState([]);
+  const [localCustomersLoading, setLocalCustomersLoading] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [convertCustomerId, setConvertCustomerId] = useState(null);
+  const [convertPaidNow, setConvertPaidNow] = useState('');
+  const [convertPaidNowMethod, setConvertPaidNowMethod] = useState('');
+  const [showNewCustomerForm, setShowNewCustomerForm] = useState(false);
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustPhone, setNewCustPhone] = useState('');
+  const [newCustError, setNewCustError] = useState('');
+  const [creatingCust, setCreatingCust] = useState(false);
   const [refundWarning, setRefundWarning] = useState('');
   const [advanceRefundNotice, setAdvanceRefundNotice] = useState('');
+
+  const effectiveAllowCredit =
+    allowCredit !== undefined ? Boolean(allowCredit) : fetchedAllowCredit;
+  const effectiveCustomers = Array.isArray(customersProp) ? customersProp : localCustomers;
+  const effectiveCustomersLoading = Array.isArray(customersProp)
+    ? customersLoadingProp
+    : localCustomersLoading;
 
   useEffect(() => {
     if (!orderId) return;
@@ -93,6 +123,13 @@ export default function OrderDetailModal({
     setAdvanceRefundNotice('');
     setConfirmCancel(false);
     setRefundWarning('');
+    setCashReceivedInput('');
+    setConvertCustomerId(null);
+    setConvertPaidNow('');
+    setConvertPaidNowMethod('');
+    setCustomerSearch('');
+    setShowNewCustomerForm(false);
+    setNewCustError('');
 
     api
       .getOrder(orderId)
@@ -109,10 +146,47 @@ export default function OrderDetailModal({
         if (active) setLoading(false);
       });
 
+    if (allowCredit === undefined && typeof api.getPublicSettings === 'function') {
+      Promise.resolve(api.getPublicSettings())
+        .then((s) => {
+          if (active) setFetchedAllowCredit(Boolean(s?.allow_credit));
+        })
+        .catch(() => {
+          if (active) setFetchedAllowCredit(false);
+        });
+    }
+
     return () => {
       active = false;
     };
-  }, [orderId]);
+  }, [orderId, allowCredit]);
+
+  useEffect(() => {
+    if (
+      !orderId ||
+      selectedPaymentMethod !== 'convert_credit' ||
+      Array.isArray(customersProp) ||
+      typeof api.getCustomers !== 'function'
+    ) {
+      return;
+    }
+    let active = true;
+    setLocalCustomersLoading(true);
+    Promise.resolve(api.getCustomers({ active_only: 'true' }))
+      .then((list) => {
+        if (!active) return;
+        setLocalCustomers(
+          (Array.isArray(list) ? list : []).filter((c) => c.is_active !== false)
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLocalCustomersLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [orderId, selectedPaymentMethod, customersProp]);
 
   useEffect(() => {
     if (!orderId) return;
@@ -149,15 +223,26 @@ export default function OrderDetailModal({
 
   const handlePaymentSave = async (method, status) => {
     if (!order) return;
+    const total = Number(order.total || 0);
+    const parsedInput = Number(cashReceivedInput);
+    const hasInput =
+      String(cashReceivedInput).trim() !== '' &&
+      Number.isFinite(parsedInput) &&
+      parsedInput >= 0;
     try {
       setActionLoading(true);
       setError('');
-      const updated = await api.updateOrderPayment(order.id, {
+      const payload = {
         payment_method: method,
         payment_status: status,
-      });
+        ...(method === 'cash' && status === 'paid'
+          ? { amount_received: hasInput ? parsedInput : total }
+          : {}),
+      };
+      const updated = await api.updateOrderPayment(order.id, payload);
       setOrder(updated);
       setSelectedPaymentMethod(updated.payment_method || method);
+      setCashReceivedInput('');
       onOrderUpdated(updated);
     } catch (err) {
       if (err?.status === 403) {
@@ -167,6 +252,69 @@ export default function OrderDetailModal({
       } else {
         setError(err.message || 'Failed to update payment');
       }
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCreateConvertCustomer = async () => {
+    setNewCustError('');
+    if (!newCustName.trim()) {
+      setNewCustError('Customer name is required');
+      return;
+    }
+    if (!newCustPhone.trim()) {
+      setNewCustError('Customer phone is required');
+      return;
+    }
+    try {
+      setCreatingCust(true);
+      const created = await api.createCustomer({
+        name: newCustName.trim(),
+        phone: newCustPhone.trim(),
+      });
+      if (created?.id) {
+        setLocalCustomers((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+        setConvertCustomerId(created.id);
+        setNewCustName('');
+        setNewCustPhone('');
+        setShowNewCustomerForm(false);
+        onRefreshCustomers?.();
+      }
+    } catch (err) {
+      setNewCustError(err?.message || 'Failed to add customer');
+    } finally {
+      setCreatingCust(false);
+    }
+  };
+
+  const handleConvertToCredit = async () => {
+    if (!order || !convertCustomerId) return;
+    const total = Number(order.total || 0);
+    const paidCheck = validatePaidNow(convertPaidNow, convertPaidNowMethod, total);
+    if (!paidCheck.valid) {
+      setError(paidCheck.error);
+      return;
+    }
+    try {
+      setActionLoading(true);
+      setError('');
+      const payload = {
+        customer_id: convertCustomerId,
+        ...(paidCheck.hasAdvance && paidCheck.valid
+          ? { paid_now: paidCheck.amount, paid_now_method: convertPaidNowMethod }
+          : {}),
+      };
+      const updated = await api.convertOrderToCredit(order.id, payload);
+      setOrder(updated);
+      setSelectedPaymentMethod(updated.payment_method || 'credit');
+      setConvertCustomerId(null);
+      setConvertPaidNow('');
+      setConvertPaidNowMethod('');
+      onOrderUpdated(updated);
+      onRefreshCustomers?.();
+    } catch (err) {
+      setError(err?.message || 'Failed to convert order to Udhar');
     } finally {
       setActionLoading(false);
     }
@@ -518,53 +666,377 @@ export default function OrderDetailModal({
                       </div>
                     )}
 
-                    {order.payment_method !== 'credit' && order.payment_status !== 'refunded' && (isAdmin || !isPaid) && (
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {[
-                          { value: 'cash', label: 'Cash', Icon: Banknote },
-                          { value: 'card', label: 'Card', Icon: CreditCard },
-                          { value: 'online', label: 'Online', Icon: Smartphone },
-                        ].map(({ value, label, Icon }) => (
-                          <button
-                            key={value}
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={() => setSelectedPaymentMethod(value)}
-                            className={`h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer ${
-                              selectedPaymentMethod === value
-                                ? 'bg-[#0F172A] dark:bg-[#EA580C] text-white'
-                                : 'bg-[var(--pos-surface)] border border-[var(--pos-border)] text-[var(--pos-text)]'
-                            }`}
-                          >
-                            <Icon className="w-4 h-4" />
-                            <span>{label}</span>
-                          </button>
-                        ))}
+                    {order.payment_method !== 'credit' && order.payment_status !== 'refunded' && (isAdmin || !isPaid) && (() => {
+                      const orderTotal = Number(order.total || 0);
+                      const parsedCash = Number(cashReceivedInput);
+                      const hasCashInput =
+                        String(cashReceivedInput).trim() !== '' &&
+                        Number.isFinite(parsedCash) &&
+                        parsedCash >= 0;
+                      const isCashShort =
+                        selectedPaymentMethod === 'cash' && hasCashInput && parsedCash < orderTotal;
+                      const cashInputChange =
+                        hasCashInput && parsedCash >= orderTotal
+                          ? Math.round((parsedCash - orderTotal) * 100) / 100
+                          : 0;
+                      const canConvertToCredit = effectiveAllowCredit && !isPaid;
+                      const methodOptions = [
+                        { value: 'cash', label: 'Cash', Icon: Banknote },
+                        { value: 'card', label: 'Card', Icon: CreditCard },
+                        { value: 'online', label: 'Online', Icon: Smartphone },
+                        ...(canConvertToCredit
+                          ? [{ value: 'convert_credit', label: 'Baaqi Udhar', Icon: Clock }]
+                          : []),
+                      ];
+                      const selectedCustomer =
+                        effectiveCustomers.find(
+                          (c) => Number(c.id) === Number(convertCustomerId)
+                        ) || null;
+                      const filteredCustomers = customerSearch.trim()
+                        ? effectiveCustomers.filter((c) => {
+                            const q = customerSearch.trim().toLowerCase();
+                            return (
+                              String(c.name || '').toLowerCase().includes(q) ||
+                              String(c.phone || '').toLowerCase().includes(q)
+                            );
+                          })
+                        : effectiveCustomers;
+                      const convertPaidCheck = validatePaidNow(
+                        convertPaidNow,
+                        convertPaidNowMethod,
+                        orderTotal
+                      );
+                      const convertAdvanceAmt =
+                        convertPaidCheck.hasAdvance &&
+                        convertPaidCheck.amount > 0 &&
+                        convertPaidCheck.amount < orderTotal
+                          ? convertPaidCheck.amount
+                          : 0;
+                      const baaqiUdhar = Math.max(
+                        0,
+                        Math.round((orderTotal - convertAdvanceAmt) * 100) / 100
+                      );
+                      const balanceAfterConvert = selectedCustomer
+                        ? Math.round(
+                            ((Number(selectedCustomer.balance) || 0) + baaqiUdhar) * 100
+                          ) / 100
+                        : 0;
 
-                        {isAdmin && isPaid && (
-                          <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={() => handlePaymentSave(selectedPaymentMethod, 'unpaid')}
-                            className="h-11 px-4 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] hover:border-[#EA580C] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--pos-text)] text-sm font-bold cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
-                          >
-                            Mark Unpaid
-                          </button>
-                        )}
+                      return (
+                        <div className="space-y-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {methodOptions.map(({ value, label, Icon }) => (
+                              <button
+                                key={value}
+                                type="button"
+                                disabled={actionLoading}
+                                onClick={() => setSelectedPaymentMethod(value)}
+                                className={`h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] cursor-pointer ${
+                                  selectedPaymentMethod === value
+                                    ? 'bg-[#0F172A] dark:bg-[#EA580C] text-white'
+                                    : 'bg-[var(--pos-surface)] border border-[var(--pos-border)] text-[var(--pos-text)]'
+                                }`}
+                              >
+                                <Icon className="w-4 h-4" />
+                                <span>{label}</span>
+                              </button>
+                            ))}
 
-                        <button
-                          type="button"
-                          disabled={
-                            actionLoading ||
-                            (isPaid && order.payment_method === selectedPaymentMethod)
-                          }
-                          onClick={() => handlePaymentSave(selectedPaymentMethod, 'paid')}
-                          className="ml-auto h-11 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
-                        >
-                          {isPaid ? 'Update Payment' : 'Mark Paid'}
-                        </button>
-                      </div>
-                    )}
+                            {selectedPaymentMethod !== 'convert_credit' && (
+                              <>
+                                {isAdmin && isPaid && (
+                                  <button
+                                    type="button"
+                                    disabled={actionLoading}
+                                    onClick={() => handlePaymentSave(selectedPaymentMethod, 'unpaid')}
+                                    className="h-11 px-4 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] hover:border-[#EA580C] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--pos-text)] text-sm font-bold cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+                                  >
+                                    Mark Unpaid
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={
+                                    actionLoading ||
+                                    isCashShort ||
+                                    (isPaid &&
+                                      order.payment_method === selectedPaymentMethod &&
+                                      !hasCashInput)
+                                  }
+                                  onClick={() => handlePaymentSave(selectedPaymentMethod, 'paid')}
+                                  className="ml-auto h-11 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold cursor-pointer transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+                                >
+                                  {isPaid ? 'Update Payment' : 'Mark Paid'}
+                                </button>
+                              </>
+                            )}
+                          </div>
+
+                          {selectedPaymentMethod === 'cash' && (
+                            <div className="pt-2 border-t border-[var(--pos-border)] space-y-2">
+                              <div>
+                                <label
+                                  htmlFor="order-detail-cash-received"
+                                  className="block text-xs font-semibold text-[var(--pos-muted)] mb-1"
+                                >
+                                  Amount Received (Rs)
+                                </label>
+                                <input
+                                  id="order-detail-cash-received"
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={cashReceivedInput}
+                                  onChange={(e) => setCashReceivedInput(e.target.value)}
+                                  placeholder={`Exact (${orderTotal})`}
+                                  className="w-full h-11 px-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm font-bold text-[var(--pos-text)]"
+                                />
+                              </div>
+
+                              {isCashShort && (
+                                <p
+                                  role="alert"
+                                  className="text-xs font-semibold text-[#DC2626] dark:text-red-400"
+                                >
+                                  Amount received is less than total
+                                </p>
+                              )}
+
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={orderTotal <= 0}
+                                  onClick={() => setCashReceivedInput(String(orderTotal))}
+                                  className="h-9 px-3 rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 text-xs font-bold text-[#EA580C] dark:text-orange-400 cursor-pointer"
+                                >
+                                  Exact
+                                </button>
+                                {QUICK_CASH_AMOUNTS.map((amt) => (
+                                  <button
+                                    key={amt}
+                                    type="button"
+                                    onClick={() => setCashReceivedInput(String(amt))}
+                                    className="h-9 px-3 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] hover:border-[#EA580C] text-xs font-bold text-[var(--pos-text)] cursor-pointer"
+                                  >
+                                    {amt.toLocaleString('en-PK')}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {hasCashInput && !isCashShort && (
+                                <div className="flex justify-between items-center text-xs font-bold text-[#16A34A] dark:text-emerald-400 pt-1">
+                                  <span>Change</span>
+                                  <span>{formatPrice(cashInputChange)}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {selectedPaymentMethod === 'convert_credit' && canConvertToCredit && (
+                            <div className="pt-2 border-t border-[var(--pos-border)] space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-[var(--pos-muted)]">
+                                  Udhar Customer <span className="text-[#DC2626]">*</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowNewCustomerForm((v) => !v);
+                                    setNewCustError('');
+                                  }}
+                                  className="text-xs font-bold text-[#EA580C] hover:underline flex items-center gap-1 cursor-pointer"
+                                >
+                                  <UserPlus className="w-3.5 h-3.5" />
+                                  <span>{showNewCustomerForm ? 'Cancel' : 'New Customer'}</span>
+                                </button>
+                              </div>
+
+                              {showNewCustomerForm ? (
+                                <div className="p-2.5 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] space-y-2">
+                                  <input
+                                    type="text"
+                                    value={newCustName}
+                                    onChange={(e) => setNewCustName(e.target.value)}
+                                    placeholder="Customer Name *"
+                                    className="w-full h-10 px-3 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-card)] text-sm text-[var(--pos-text)]"
+                                  />
+                                  <input
+                                    type="tel"
+                                    value={newCustPhone}
+                                    onChange={(e) => setNewCustPhone(e.target.value)}
+                                    placeholder="Phone Number *"
+                                    className="w-full h-10 px-3 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-card)] text-sm text-[var(--pos-text)]"
+                                  />
+                                  {newCustError && (
+                                    <p className="text-xs font-semibold text-[#DC2626]">{newCustError}</p>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={creatingCust}
+                                    onClick={handleCreateConvertCustomer}
+                                    className="w-full h-10 rounded-lg bg-[#EA580C] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {creatingCust ? 'Adding...' : 'Save & Select Customer'}
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  <div className="relative">
+                                    <Search className="w-4 h-4 text-[var(--pos-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    <input
+                                      type="text"
+                                      value={customerSearch}
+                                      onChange={(e) => setCustomerSearch(e.target.value)}
+                                      placeholder="Search customer by name or phone"
+                                      className="w-full h-10 pl-9 pr-3 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] text-sm text-[var(--pos-text)]"
+                                    />
+                                  </div>
+
+                                  {selectedCustomer ? (
+                                    <div className="rounded-xl border border-orange-300 dark:border-orange-700 bg-orange-50 dark:bg-orange-950/30 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                      <div className="min-w-0">
+                                        <p className="font-bold text-[var(--pos-text)] truncate">
+                                          {selectedCustomer.name}
+                                        </p>
+                                        <p className="text-[var(--pos-muted)]">
+                                          {selectedCustomer.phone} · Balance: {formatPrice(selectedCustomer.balance || 0)}
+                                        </p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConvertCustomerId(null);
+                                          setConvertPaidNow('');
+                                          setConvertPaidNowMethod('');
+                                        }}
+                                        className="text-[var(--pos-muted)] hover:text-[#DC2626] font-bold cursor-pointer"
+                                      >
+                                        Change
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="max-h-36 overflow-y-auto divide-y divide-[var(--pos-border)] rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)]">
+                                      {effectiveCustomersLoading ? (
+                                        <p className="p-2.5 text-xs text-[var(--pos-muted)]">Loading customers...</p>
+                                      ) : filteredCustomers.length === 0 ? (
+                                        <p className="p-2.5 text-xs text-[var(--pos-muted)]">
+                                          No active customers found. Click &ldquo;New Customer&rdquo; to add one.
+                                        </p>
+                                      ) : (
+                                        filteredCustomers.map((c) => (
+                                          <button
+                                            key={c.id}
+                                            type="button"
+                                            onClick={() => setConvertCustomerId(c.id)}
+                                            className="w-full px-3 py-2 text-left hover:bg-[var(--pos-card)] flex items-center justify-between gap-2 text-xs cursor-pointer"
+                                          >
+                                            <div className="min-w-0">
+                                              <p className="font-bold text-[var(--pos-text)] truncate">{c.name}</p>
+                                              <p className="text-[var(--pos-muted)]">{c.phone}</p>
+                                            </div>
+                                            <span className="shrink-0 font-bold text-[var(--pos-text)]">
+                                              {formatPrice(c.balance || 0)}
+                                            </span>
+                                          </button>
+                                        ))
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {selectedCustomer && (
+                                    <div className="rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] p-3 space-y-2.5 text-xs">
+                                      <div>
+                                        <label
+                                          htmlFor="order-detail-paid-now"
+                                          className="block font-semibold text-[var(--pos-muted)] mb-1"
+                                        >
+                                          Abhi kitne paise de raha hai? (optional)
+                                        </label>
+                                        <input
+                                          id="order-detail-paid-now"
+                                          type="number"
+                                          min="0"
+                                          step="0.01"
+                                          value={convertPaidNow}
+                                          onChange={(e) => setConvertPaidNow(e.target.value)}
+                                          placeholder="0 (leave blank for full Udhar)"
+                                          className="w-full h-10 px-3 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-card)] text-sm font-bold text-[var(--pos-text)]"
+                                        />
+                                      </div>
+
+                                      {String(convertPaidNow ?? '').trim() !== '' && (
+                                        <div>
+                                          <span className="block font-semibold text-[var(--pos-muted)] mb-1">
+                                            Advance Payment Method
+                                          </span>
+                                          <div className="grid grid-cols-3 gap-1.5">
+                                            {[
+                                              { value: 'cash', label: 'Cash', Icon: Banknote },
+                                              { value: 'card', label: 'Card', Icon: CreditCard },
+                                              { value: 'online', label: 'Online', Icon: Smartphone },
+                                            ].map(({ value, label, Icon }) => (
+                                              <button
+                                                key={value}
+                                                type="button"
+                                                onClick={() => setConvertPaidNowMethod(value)}
+                                                className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center gap-1 border cursor-pointer ${
+                                                  convertPaidNowMethod === value
+                                                    ? 'bg-[#0F172A] dark:bg-[#EA580C] text-white border-transparent'
+                                                    : 'bg-[var(--pos-card)] border-[var(--pos-border)] text-[var(--pos-text)]'
+                                                }`}
+                                              >
+                                                <Icon className="w-3.5 h-3.5" />
+                                                <span>{label}</span>
+                                              </button>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {convertPaidCheck.error && (
+                                        <p role="alert" className="font-semibold text-[#DC2626] dark:text-red-400">
+                                          {convertPaidCheck.error}
+                                        </p>
+                                      )}
+
+                                      <div className="pt-1.5 border-t border-[var(--pos-border)] space-y-1">
+                                        <div className="flex justify-between">
+                                          <span className="text-[var(--pos-muted)]">Baaqi Udhar:</span>
+                                          <span
+                                            className="font-bold text-[var(--pos-text)]"
+                                            data-testid="convert-baqi-udhar"
+                                          >
+                                            {formatPrice(baaqiUdhar)}
+                                          </span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                          <span className="text-[var(--pos-muted)]">Customer ka balance order ke baad:</span>
+                                          <span className="font-extrabold text-[#EA580C]">
+                                            {formatPrice(balanceAfterConvert)}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      actionLoading || !selectedCustomer || !convertPaidCheck.valid
+                                    }
+                                    onClick={handleConvertToCredit}
+                                    className="w-full h-11 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold cursor-pointer transition duration-150 active:scale-[0.98]"
+                                  >
+                                    Confirm Baaqi Udhar
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
