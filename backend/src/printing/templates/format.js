@@ -73,8 +73,15 @@ export function lrLine(left, right, width = SLIP_WIDTH) {
 }
 
 export function formatMoney(amount) {
-  const num = Math.round(Number(amount || 0));
-  const abs = Math.abs(num).toLocaleString('en-US');
+  const raw = Number(amount);
+  const rounded = Number.isFinite(raw)
+    ? Math.round((raw + (raw >= 0 ? 1 : -1) * 1e-9) * 100) / 100
+    : 0;
+  const num = Object.is(rounded, -0) ? 0 : rounded;
+  const abs = Math.abs(num).toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
   return num < 0 ? `-Rs ${abs}` : `Rs ${abs}`;
 }
 

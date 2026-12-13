@@ -89,7 +89,7 @@ test('SLIP_WIDTH 24, 32, 42, 48, 64 render all slips within width and never cut 
       }
     }
     const receiptText = res.receipt.join('\n');
-    assert.ok(receiptText.includes('1,234,568'), `Big balance cut at width ${w}`);
+    assert.ok(receiptText.includes('1,234,567.5'), `Big balance cut at width ${w}`);
     assert.ok(
       receiptText.includes('Special') && receiptText.includes('Makhni') && receiptText.includes('Full'),
       `Item name cut instead of wrapped at width ${w}`
