@@ -5,7 +5,7 @@ import {
   formatOrderDateTime,
   formatOrderTypeLabel,
   formatSlipItemName,
-  lrLine,
+  lrOrWrapLines,
   toAscii,
   wrapText,
 } from './format.js';
@@ -34,7 +34,7 @@ export function buildKitchenTicket(order = {}) {
     order.order_type === 'dine_in' && order.table_no
       ? `${typeLabel} | TABLE ${toAscii(order.table_no)}`
       : typeLabel;
-  lines.push(lrLine(headerLeft, timeLabel));
+  lines.push(...lrOrWrapLines(headerLeft, timeLabel));
 
   if (order.order_type === 'delivery') {
     if (order.customer_name) {

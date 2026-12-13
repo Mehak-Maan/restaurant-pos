@@ -7,6 +7,7 @@ import {
   formatOrderTypeLabel,
   formatSlipItemName,
   lrLine,
+  lrOrWrapLines,
   toAscii,
   wrapText,
 } from './format.js';
@@ -99,7 +100,7 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
 
   // Order metadata
   const dateTime = formatOrderDateTime(order);
-  pushLine(lrLine(`Order #${order.order_no ?? '-'}`, dateTime));
+  pushLines(lrOrWrapLines(`Order #${order.order_no ?? '-'}`, dateTime));
   if (order.cashier_name) {
     pushLines(wrapText(`Cashier: ${order.cashier_name}`));
   }
@@ -112,7 +113,7 @@ export function buildReceiptFormatted(order = {}, settings = {}) {
       : !isCredit && order.customer_name
         ? toAscii(order.customer_name)
         : '';
-  pushLine(lrLine(`Type: ${typeLabel}`, tableOrGuest));
+  pushLines(lrOrWrapLines(`Type: ${typeLabel}`, tableOrGuest));
 
   if (order.customer_phone) {
     pushLines(wrapText(`Phone: ${order.customer_phone}`));

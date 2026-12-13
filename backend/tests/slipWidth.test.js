@@ -96,3 +96,57 @@ test('SLIP_WIDTH 24, 32, 42, 48, 64 render all slips within width and never cut 
     );
   }
 });
+
+test('kitchen ticket and receipt headers never truncate TABLE 7/12, order type, or order number at SLIP_WIDTH 24/30/32/42', () => {
+  const script = `
+    import { SLIP_WIDTH } from './src/printing/templates/format.js';
+    import { buildReceipt } from './src/printing/templates/receipt.js';
+    import { buildKitchenTicket } from './src/printing/templates/kitchenTicket.js';
+    import { buildCancelSlip } from './src/printing/templates/cancelSlip.js';
+
+    const makeOrder = (tableNo) => ({
+      order_no: 1234,
+      order_date: '2026-12-14',
+      created_at: '2026-12-14T01:13:00',
+      order_type: 'dine_in',
+      table_no: tableNo,
+      payment_method: 'cash',
+      payment_status: 'paid',
+      subtotal: 500,
+      total: 500,
+      items: [{ item_name: 'Karahi', variant_name: 'Half', qty: 1, unit_price: 500, line_total: 500 }],
+    });
+
+    console.log(JSON.stringify({
+      SLIP_WIDTH,
+      k7: buildKitchenTicket(makeOrder('7')),
+      k12: buildKitchenTicket(makeOrder('12')),
+      r7: buildReceipt(makeOrder('7')),
+      r12: buildReceipt(makeOrder('12')),
+      c7: buildCancelSlip(makeOrder('7'), 'Wrong table'),
+    }));
+  `;
+
+  for (const w of [24, 30, 32, 42]) {
+    const out = execFileSync('node', ['--input-type=module', '-e', script], {
+      cwd: BACKEND_DIR,
+      env: { ...process.env, SLIP_WIDTH: String(w) },
+      encoding: 'utf8',
+    });
+    const res = JSON.parse(out);
+    assert.equal(res.SLIP_WIDTH, w);
+    for (const lines of [res.k7, res.k12, res.r7, res.r12, res.c7]) {
+      for (const line of lines) {
+        assert.ok(line.length <= w, `Line exceeded ${w}: "${line}"`);
+      }
+    }
+    assert.ok(res.k7.join('\n').includes('DINE-IN | TABLE 7'));
+    assert.ok(res.k7.join('\n').includes('ORDER #1234'));
+    assert.ok(res.k12.join('\n').includes('DINE-IN | TABLE 12'));
+    assert.ok(res.r7.join('\n').includes('Order #1234'));
+    assert.ok(res.r7.join('\n').includes('Type: DINE-IN'));
+    assert.ok(res.r7.join('\n').includes('Table: 7'));
+    assert.ok(res.r12.join('\n').includes('Table: 12'));
+    assert.ok(res.c7.join('\n').includes('Order #1234'));
+  }
+});

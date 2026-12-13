@@ -72,6 +72,17 @@ export function lrLine(left, right, width = SLIP_WIDTH) {
   return availableLeft > 0 ? `${l.slice(0, availableLeft)} ${r}` : r.slice(0, width);
 }
 
+export function lrOrWrapLines(left, right, width = SLIP_WIDTH) {
+  const l = toAscii(left);
+  const r = toAscii(right);
+  if (!r) return wrapText(l, width);
+  if (!l) return wrapText(r, width);
+  if (l.length + 1 + r.length <= width) {
+    return [lrLine(l, r, width)];
+  }
+  return [...wrapText(l, width), ...wrapText(r, width)];
+}
+
 export function formatMoney(amount) {
   const raw = Number(amount);
   const rounded = Number.isFinite(raw)

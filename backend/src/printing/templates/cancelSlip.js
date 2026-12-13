@@ -4,7 +4,7 @@ import {
   formatOrderDateTime,
   formatOrderTypeLabel,
   formatSlipItemName,
-  lrLine,
+  lrOrWrapLines,
   toAscii,
   wrapText,
 } from './format.js';
@@ -18,7 +18,7 @@ export function buildCancelSlip(order = {}, reason = null) {
   lines.push(divider('='));
 
   const timeLabel = formatOrderDateTime(order);
-  lines.push(lrLine(`Order #${order.order_no ?? '-'}`, timeLabel));
+  lines.push(...lrOrWrapLines(`Order #${order.order_no ?? '-'}`, timeLabel));
 
   const typeOrTable =
     order.order_type === 'dine_in' && order.table_no
